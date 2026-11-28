@@ -28,6 +28,8 @@ from resources.lib.utils.paths import normalize_share_path
 # instance (service, plugin calls, settings actions).  Changing it tells
 # every LibraryClient to drop its in-memory lists on its next lookup.
 _CACHE_GEN_PROP = "smartchannels.library_cache_gen"
+_SONGS_BUILD_PROP = "smartchannels.songs_cache_building"   # start time of a build
+_SONGS_BUILD_STALE_SECS = 1800     # a build older than this is taken as dead
 
 # local_library.json modified time last seen by refresh_if_cache_changed(),
 # per path.  Module level so it survives the per-tick LibraryClient objects.
@@ -357,13 +359,42 @@ class LibraryClient:
                     setting_id, exc), xbmc.LOGWARNING)
 
     def songs_cache_exists(self) -> bool:
-        """Return True if a valid songs cache file exists."""
+        """Return True if a valid songs cache file exists.
+
+        A cache built from an empty music library is a short file (a date and
+        an empty list, under 100 bytes) but it is still a finished cache, so
+        a file that starts the way build_songs_cache writes it counts.  A
+        zero-length or cut-off file does not.  (3.1.181)
+        """
         import xbmcvfs as _xbmcvfs
         if not _xbmcvfs.exists(self._songs_cache_path):
             return False
         try:
             stat = _xbmcvfs.Stat(self._songs_cache_path)
-            return stat.st_size() > 100
+            if stat.st_size() > 100:
+                return True
+            if stat.st_size() <= 0:
+                return False
+            with _xbmcvfs.File(self._songs_cache_path, "r") as f:
+                head = f.read()
+            if isinstance(head, bytes):
+                head = head.decode("utf-8", "replace")
+            return ('"last_updated"' in head and '"songs"' in head
+                    and head.rstrip().endswith("}"))
+        except Exception:
+            return False
+
+    def songs_cache_build_running(self) -> bool:
+        """True while a songs cache build is running in any process of this
+        Kodi (the service, an add-on call, the settings button).  Callers use
+        it to skip a second build and its "Building songs cache" toast.  A
+        build marked more than 30 minutes ago counts as dead.  (3.1.181)"""
+        import time as _time
+        try:
+            import xbmcgui as _xbmcgui
+            started = _xbmcgui.Window(10000).getProperty(_SONGS_BUILD_PROP)
+            return bool(started) and (
+                _time.time() - float(started) < _SONGS_BUILD_STALE_SECS)
         except Exception:
             return False
 
@@ -401,6 +432,36 @@ class LibraryClient:
 
     def build_songs_cache(self) -> bool:
         """
+        Build songs_cache.json, one build at a time.
+
+        A second call while a build is running (the service, an add-on call
+        and a scan finishing can all ask at once) returns False at once and
+        logs it; the running build writes the file.  (3.1.181)
+        """
+        import time as _time
+        if self.songs_cache_build_running():
+            log("[LibraryClient] Songs cache build already running - "
+                "this request skipped")
+            return False
+        window = None
+        try:
+            import xbmcgui as _xbmcgui
+            window = _xbmcgui.Window(10000)
+            window.setProperty(_SONGS_BUILD_PROP, str(_time.time()))
+        except Exception as e:
+            log("[LibraryClient] Songs cache: build mark not set: {}"
+                .format(e), xbmc.LOGWARNING)
+        try:
+            return self._build_songs_cache_body()
+        finally:
+            if window is not None:
+                try:
+                    window.clearProperty(_SONGS_BUILD_PROP)
+                except Exception:
+                    pass
+
+    def _build_songs_cache_body(self) -> bool:
+        """
         Fetch all songs from the Kodi music library and write songs_cache.json.
         Always runs on a background thread — never blocks the UI.
         Uses paginated GetSongs calls (500 per page) to avoid the 18-second
@@ -421,9 +482,12 @@ class LibraryClient:
             .format(_BATCH))
 
         songs     = []
+        seen_ids  = set()   # a song listed on two pages is kept once
+        fetched   = 0       # rows Kodi handed over, before dropping any
         start     = 0
         page      = 0
         total_rpc = 0  # reported by first call
+        max_pages = 2000    # reset from the reported total after page 0
 
         while True:
             try:
@@ -440,12 +504,22 @@ class LibraryClient:
             if page == 0:
                 limits = result.get("limits", {})
                 total_rpc = limits.get("total", 0)
+                if total_rpc > 0:
+                    max_pages = total_rpc // _BATCH + 20
                 log("[LibraryClient] Songs cache: {} total songs reported"
                     .format(total_rpc))
 
+            fetched += len(page_songs)
+            if not page_songs:
+                break   # nothing left, whatever the first call reported
             for s in page_songs:
                 if not s.get("file"):
                     continue
+                sid = s.get("songid", -1)
+                if sid is not None and sid > 0:
+                    if sid in seen_ids:
+                        continue
+                    seen_ids.add(sid)
                 songs.append({
                     "songid":      s.get("songid",       -1),
                     "title":       s.get("title",         ""),
@@ -466,13 +540,27 @@ class LibraryClient:
             log("[LibraryClient] Songs cache: page {} fetched {} songs "
                 "({} total so far)".format(page, len(page_songs), len(songs)))
 
+            # 3.1.183: a page shorter than the page size is NOT the last page.
+            # Page 43 returned 484 of 500 on 11/28 and the old rule stopped
+            # there with 21,984 of 26,625 songs.  Only an empty page ends the
+            # build (checked at the top of the loop).  The page limit is a
+            # safety stop against a library that never answers empty.
             if len(page_songs) < _BATCH:
-                break   # last page
+                log("[LibraryClient] Songs cache: page {} was short ({} of {})"
+                    .format(page, len(page_songs), _BATCH))
             start += _BATCH
             page  += 1
+            if page > max_pages:
+                log("[LibraryClient] Songs cache: stopped at the page limit "
+                    "({} pages)".format(max_pages), xbmc.LOGWARNING)
+                break
 
-        log("[LibraryClient] Songs cache: fetched {} songs total".format(
-            len(songs)))
+        if total_rpc > 0 and fetched < total_rpc:
+            log("[LibraryClient] Songs cache: Kodi reported {} songs but "
+                "handed over {} ({} kept)".format(
+                    total_rpc, fetched, len(songs)), xbmc.LOGWARNING)
+        log("[LibraryClient] Songs cache: fetched {} songs total "
+            "(reported {})".format(len(songs), total_rpc))
 
         data = {
             "last_updated": _time.strftime("%Y-%m-%d %H:%M:%S"),

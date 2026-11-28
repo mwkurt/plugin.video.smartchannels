@@ -91,6 +91,7 @@ _S_INVALID_MIN       = 32679
 _S_INVALID_MIN_B     = 32680
 _S_START_Q           = 32681   # "Starting Episodes"
 _S_START_SURPRISE    = 32682   # "Randomising starting episodes..."
+_S_TICKED_EXIST     = 32685   # "Not created, channels with these names already exist:\n{0}"
 
 _DEFAULT_MIN       = 5
 _DEFAULT_FREQ      = 4
@@ -308,14 +309,17 @@ class AutoChannelUI:
     def _screen_preview(self, candidates):
         """
         Show all candidates as a multiselect list.
-        Channels above minimum are pre-selected.
-        Channels that already exist are shown but locked out (not selectable).
-        Returns list of selected candidate dicts, or None if cancelled.
+        Nothing is ticked to begin with: the user ticks the channels to create.
+        Groups below the minimum are not listed (unless the minimum is 0).
+        Channels that already exist are labelled "already exists"; Kodi still
+        lets them be ticked, so they are dropped here and the user is told.
+        Returns the list of candidates to create (empty when there is nothing
+        left to create, after saying so), or None if cancelled.
         """
         d = xbmcgui.Dialog()
 
         labels      = []
-        preselect   = []
+        preselect   = []      # nothing is ticked by default
         locked_idxs = set()   # indices of already-existing channels
 
         for i, c in enumerate(candidates):
@@ -334,8 +338,22 @@ class AutoChannelUI:
             return None
 
         # Filter out any locked (already-existing) channels the user
-        # may have toggled — we honour the lock server-side.
+        # may have toggled — we honour the lock server-side, and say so.
+        ticked_existing = [candidates[i]["name"] for i in chosen
+                           if i in locked_idxs]
         chosen = [i for i in chosen if i not in locked_idxs]
+
+        if ticked_existing or not chosen:
+            msg = ""
+            if ticked_existing:
+                msg = self._s(_S_TICKED_EXIST).format(
+                    "\n".join(ticked_existing))
+            if not chosen:
+                # Nothing left to create: say so in the same dialog.
+                if msg:
+                    msg += "\n\n"
+                msg += self._s(_S_NO_CHANNELS)
+            d.ok(self._s(_S_TITLE), msg)
 
         return [candidates[i] for i in chosen]
 

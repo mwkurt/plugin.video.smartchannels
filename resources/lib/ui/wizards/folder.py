@@ -11,6 +11,7 @@ import xbmcgui
 from resources.lib.ui.dialogs import (
     ask_queue_size, ask_visibility, ask_carousel, browse_folder_path)
 from resources.lib.channels.folder import _normalise_path, _accessible_path
+from resources.lib.utils.paths import display_path
 
 
 def run(addon, manager, name: str, existing: dict | None) -> dict | None:
@@ -27,7 +28,7 @@ def run(addon, manager, name: str, existing: dict | None) -> dict | None:
     folder_path = _normalise_path(folder_path)
     if not _accessible_path(folder_path):
         d.ok(addon.getLocalizedString(32000),
-             addon.getLocalizedString(32534).format(folder_path))
+             addon.getLocalizedString(32534).format(display_path(folder_path)))
         return None
 
     # ---- Playback order ------------------------------------------------------

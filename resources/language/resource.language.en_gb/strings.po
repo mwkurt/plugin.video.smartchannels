@@ -1566,6 +1566,10 @@ msgctxt "#32684"
 msgid "Stop"
 msgstr ""
 
+msgctxt "#32685"
+msgid "Not created, channels with these names already exist:\n{0}"
+msgstr ""
+
 # ---- Side Panel (1.1.6a) ---- #
 
 msgctxt "#32690"
@@ -2520,4 +2524,26 @@ msgstr ""
 
 msgctxt "#32999"
 msgid "Debug (everything)"
+msgstr ""
+
+# ---- Clear path buttons (3.1.173) ---- #
+
+msgctxt "#31100"
+msgid "Clear Channel Icon Folder (use no folder)"
+msgstr ""
+
+msgctxt "#31101"
+msgid "Clear Shared path (use local storage)"
+msgstr ""
+
+msgctxt "#31102"
+msgid "Clear Backup folder path"
+msgstr ""
+
+msgctxt "#31103"
+msgid "Setting cleared."
+msgstr ""
+
+msgctxt "#31104"
+msgid "Already empty."
 msgstr ""

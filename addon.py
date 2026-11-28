@@ -109,6 +109,9 @@ def _ensure_songs_cache(manager: ChannelManager) -> None:
     """
     import threading
 
+    if manager.library.songs_cache_build_running():
+        return  # a build is already running; no second build or toast
+
     exists = manager.library.songs_cache_exists()
 
     if exists:
@@ -201,6 +204,7 @@ def main():
         "backup_data":               router.backup_data,
         "restore_data":              router.restore_data,
         "delete_all_data":           router.delete_all_data,
+        "clear_path_setting":        router.clear_path_setting,
     }
 
     handler = dispatch.get(action)

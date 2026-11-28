@@ -24,6 +24,7 @@ from resources.lib.channels.audio import resolve_audio_mode
 from resources.lib.channels.interleave import tv_slot_takes_turns, tv_turn_size
 from resources.lib.ui.dialogs import describe_filters
 from resources.lib.utils.logger import log
+from resources.lib.utils.paths import display_name
 
 
 # ---------------------------------------------------------------------------
@@ -406,14 +407,14 @@ def _combo_info_lines(addon, manager, ch, channel_id, lines):
                     fstr, rand_s, rec_s, sil_s))
             elif src == "file":
                 fp    = sl.get("file_path", "")
-                fname = (fp.rsplit("\\", 1)[-1].rsplit("/", 1)[-1] if fp else "?")
+                fname = display_name(fp) or "?"
                 sil_s = (addon.getLocalizedString(32885)
                          if sl.get("silent", False)
                          else addon.getLocalizedString(32886))
                 lines.append("  {} — {}".format(fname, sil_s))
             else:
                 fp    = sl.get("folder_path", "")
-                fname = (fp.rsplit("\\", 1)[-1].rsplit("/", 1)[-1] if fp else "?")
+                fname = display_name(fp) or "?"
                 rand_s = (addon.getLocalizedString(32217)
                           if sl.get("randomize", True)
                           else addon.getLocalizedString(32285))

@@ -333,6 +333,34 @@ class ChannelManager:
             self._state_ok   = True
         return ok
 
+    def _create_state_file_if_absent(self) -> bool:
+        """Give a brand-new install its (empty) state.json.  True when the
+        file was written.
+
+        Called once, right after the FIRST channel is created.  A Combo Block
+        writes no state and no queue, so a Combo made first would leave
+        channels.json with a channel but no state.json; every later run then
+        reads the missing file as "another device is replacing it" and holds
+        its writes back (see _read_strict).  The file is written only when it
+        is truly absent: load_json_strict returns None for that case alone,
+        and raises JsonReadError for a file that exists but cannot be read or
+        a folder that cannot be reached - then nothing is written, so a
+        share that is down for a moment is never overwritten.
+        """
+        try:
+            existing = load_json_strict(self._state_path, None)
+        except JsonReadError as exc:
+            log("[ChannelManager] state.json not created, cannot be read "
+                "now: {}".format(exc), level=xbmc.LOGWARNING)
+            return False
+        if existing is not None:
+            return False
+        if self._save_state():
+            log("[ChannelManager] state.json did not exist - created for "
+                "the first channel")
+            return True
+        return False
+
     def _save_channels(self) -> None:
         if not self._channels_ok:
             # The list in memory started as an empty stand-in for a file that
@@ -3016,10 +3044,13 @@ class ChannelManager:
             # Combo Block
             "slots":              definition.get("slots",            []),
         }
+        first_channel = self._channels_ok and not self._channels
         self._channels.append(channel)
         self._save_channels()
         log("[ChannelManager] Created channel '{}' id={}".format(
             channel["name"], channel["id"]))
+        if first_channel:
+            self._create_state_file_if_absent()
         # Initialise carousel last_pop_time to now so the first tick does NOT
         # fire immediately.  Without this, last_pop_time defaults to 0 and the
         # very first carousel tick sees elapsed >> any reasonable duration,
@@ -3382,6 +3413,27 @@ class ChannelManager:
                 log("[ChannelManager] removed leftover local queue file "
                     "{}".format(name))
         return removed
+
+    def visibility_change_refusal(self, channel_id: str) -> str:
+        """Return the message explaining why channel_id's visibility cannot
+        be toggled, or "" when it can.
+
+        A hidden channel used as a source must stay hidden; a carousel
+        channel must stay visible.  Shared by the channel list menu
+        (router) and the side panel menu.
+        """
+        channel = self.get_channel(channel_id)
+        if not channel:
+            return ""
+        if not channel.get("visible", True):
+            usage = self.get_source_usage(channel_id)
+            if usage:
+                return self.addon.getLocalizedString(32913).format(
+                    channel.get("name", channel_id), usage["channel_name"])
+        elif channel.get("carousel_enabled", False):
+            return self.addon.getLocalizedString(32915).format(
+                channel.get("name", channel_id))
+        return ""
 
     def toggle_visibility(self, channel_id: str) -> None:
         channel = self.get_channel(channel_id)

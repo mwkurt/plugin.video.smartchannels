@@ -61,11 +61,14 @@ class ComingUpNextWindow(xbmcgui.WindowDialog):
     playback. No XML skin file required — fully self-contained.
     """
 
-    def __init__(self, lines, corner_key, duration_s):
+    def __init__(self, lines, corner_key, duration_s, wrap_last=False):
         """
         lines      : list of strings to display (already localised/formatted)
         corner_key : one of the CORNERS keys
         duration_s : seconds before auto-dismiss
+        wrap_last  : show the last line in a two-line text box, so a long
+                     program name wraps instead of running off the panel
+                     (Folder items, 3.1.179)
         """
         super(ComingUpNextWindow, self).__init__()
         self._duration   = duration_s
@@ -98,6 +101,18 @@ class ComingUpNextWindow(xbmcgui.WindowDialog):
 
         # ── Content lines ────────────────────────────────────────────────────
         for i, line in enumerate(lines):
+            if wrap_last and i == len(lines) - 1:
+                box = xbmcgui.ControlTextBox(
+                    x + 20, y + 50 + i * 34, OVERLAY_W - 40,
+                    OVERLAY_H - 50 - i * 34 - 10,
+                    font="font14", textColor="0xFFFFFFFF")
+                self.addControl(box)
+                box.setText(line)
+                try:
+                    box.autoScroll(2000, 1500, 2000)   # a third line scrolls
+                except Exception:
+                    pass
+                continue
             lbl = xbmcgui.ControlLabel(
                 x + 20,
                 y + 50 + i * 34,
@@ -144,6 +159,17 @@ def _build_lines(next_ep, settings):
     """
     lines = []
     is_movie = next_ep.get("is_movie", False) or next_ep.get("movieid", -1) > 0
+
+    # ── Folder items: folder name, then the program name (3.1.179) ──────────
+    if next_ep.get("is_folder_item"):
+        from resources.lib.utils.paths import folder_item_names
+        folder, program = folder_item_names(
+            next_ep.get("file", ""), next_ep.get("title", ""))
+        if folder and settings.get("show_title", True):
+            lines.append(folder)
+        if program and settings.get("show_ep_title", True):
+            lines.append(program)
+        return lines
 
     # ── Audio items ──────────────────────────────────────────────────────────
     if next_ep.get("is_audio"):
@@ -213,7 +239,8 @@ def show_overlay(next_ep, settings):
 
     global _active_window
     try:
-        win = ComingUpNextWindow(lines, corner, duration)
+        win = ComingUpNextWindow(lines, corner, duration,
+                                 wrap_last=bool(next_ep.get("is_folder_item")))
         _active_window = win
         win.show_timed()
         log("[ComingUpNext] shown: {}".format(

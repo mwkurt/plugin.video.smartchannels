@@ -32,9 +32,9 @@ import xbmcvfs
 from resources.lib.channels.base   import BaseQueueBuilder
 from resources.lib.channels.folder  import (
     _normalise_path, _ensure_slash, _accessible_path,
-    _title_from_path,
 )
 from resources.lib.utils.logger import log
+from resources.lib.utils.paths  import display_name
 
 # Audio file extensions accepted by Party Mode.
 _AUDIO_EXTS = {
@@ -179,7 +179,7 @@ class PartyQueueBuilder(BaseQueueBuilder):
                 "channel_id":    channel_id,
                 "_channel_id":   channel_id,
                 "songid":        -1,
-                "title":         _title_from_path(file_path),
+                "title":         display_name(file_path, strip_extension=True),
                 "artist":        "",
                 "album":         "",
                 "genre":         "",

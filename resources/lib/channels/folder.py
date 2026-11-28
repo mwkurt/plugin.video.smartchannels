@@ -45,6 +45,7 @@ import xbmcvfs
 
 from resources.lib.channels.base import BaseQueueBuilder
 from resources.lib.utils.logger  import log
+from resources.lib.utils.paths   import display_name
 
 # Media file extensions to include
 _MEDIA_EXTS = {
@@ -432,12 +433,7 @@ def _walk(path: str, results: list) -> None:
 
 def _title_from_path(file_path: str) -> str:
     """
-    Extract a display title from a file path.
-    Returns filename without extension, with %20 decoded to spaces.
+    Extract a display title from a file path: the file name without its
+    extension, URL codes decoded on network paths (utils.paths.display_name).
     """
-    if "://" in file_path:
-        basename = file_path.rsplit("/", 1)[-1]
-    else:
-        basename = os.path.basename(file_path)
-    title, _ = os.path.splitext(basename)
-    return title.replace("%20", " ")
+    return display_name(file_path, strip_extension=True)

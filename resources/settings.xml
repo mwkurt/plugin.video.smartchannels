@@ -27,6 +27,11 @@
           </constraints>
           <control type="button" format="path"><heading>32005</heading></control>
         </setting>
+        <setting id="clear_channel_icon_folder" type="action" label="31100">
+          <level>0</level>
+          <data>RunPlugin(plugin://plugin.video.smartchannels/?action=clear_path_setting&amp;setting=channel_icon_folder)</data>
+          <control type="button" format="action"><close>true</close></control>
+        </setting>
         <setting id="folder_default_duration" type="integer" label="32006">
           <level>0</level>
           <default>120</default>
@@ -144,6 +149,11 @@
             <allowempty>true</allowempty>
           </constraints>
           <control type="button" format="path"><heading>32030</heading></control>
+        </setting>
+        <setting id="clear_shared_storage_path" type="action" label="31101">
+          <level>0</level>
+          <data>RunPlugin(plugin://plugin.video.smartchannels/?action=clear_path_setting&amp;setting=shared_storage_path)</data>
+          <control type="button" format="action"><close>true</close></control>
         </setting>
         <setting id="timing_master" type="boolean" label="32980" help="32981">
           <level>0</level>
@@ -266,6 +276,11 @@
             <allowempty>true</allowempty>
           </constraints>
           <control type="button" format="path"><heading>32057</heading></control>
+        </setting>
+        <setting id="clear_backup_path" type="action" label="31102">
+          <level>0</level>
+          <data>RunPlugin(plugin://plugin.video.smartchannels/?action=clear_path_setting&amp;setting=backup_path)</data>
+          <control type="button" format="action"><close>true</close></control>
         </setting>
         <setting id="backup_data_action" type="action" label="32058">
           <level>0</level>

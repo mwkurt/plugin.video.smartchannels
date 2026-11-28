@@ -104,6 +104,14 @@ class Router:
                     sub = title
             else:
                 sub = ""
+            # "Show Next Episode in Channel View" and "Show Episode Count"
+            # (3.1.186): the same two parts as the side panel's channel line.
+            if self.addon.getSetting("show_next_episode") == "false":
+                sub = ""
+            if queue and self.addon.getSetting("show_episode_count") != "false":
+                n_queued = len([i for i in queue if not i.get("_silent")])
+                count    = self.addon.getLocalizedString(32986).format(n_queued)
+                sub      = "{} \u00b7 {}".format(sub, count) if sub else count
 
             label = self.manager.get_channel_list_label(ch)
             li    = xbmcgui.ListItem(label=label)
@@ -197,7 +205,7 @@ class Router:
         Renders up to num_upcoming_programs items with full video info tags
         metadata so skins can display them in the right panel.
         Silent items are filtered out — they are never shown here.
-        spec §1.8, §18 (num_upcoming_programs, show_next_episode)
+        spec §1.8, §18 (num_upcoming_programs)
         """
         channel_id = params.get("channel_id", "")
         channel    = self.manager.get_channel(channel_id)
@@ -558,24 +566,10 @@ class Router:
     def toggle_channel_visibility(self, params: dict) -> None:
         channel_id = params.get("channel_id", "")
         if channel_id:
-            channel = self.manager.get_channel(channel_id)
-            # A source channel must stay hidden — refuse to unhide it.
-            if channel and not channel.get("visible", True):
-                usage = self.manager.get_source_usage(channel_id)
-                if usage:
-                    xbmcgui.Dialog().ok(
-                        self.addon.getLocalizedString(32000),
-                        self.addon.getLocalizedString(32913).format(
-                            channel.get("name", channel_id),
-                            usage["channel_name"]))
-                    return
-            # A carousel channel must stay visible — refuse to hide it.
-            if (channel and channel.get("visible", True)
-                    and channel.get("carousel_enabled", False)):
+            refusal = self.manager.visibility_change_refusal(channel_id)
+            if refusal:
                 xbmcgui.Dialog().ok(
-                    self.addon.getLocalizedString(32000),
-                    self.addon.getLocalizedString(32915).format(
-                        channel.get("name", channel_id)))
+                    self.addon.getLocalizedString(32000), refusal)
                 return
             self.manager.toggle_visibility(channel_id)
             xbmc.executebuiltin("Container.Refresh")
@@ -635,6 +629,36 @@ class Router:
     def sort_channels_alpha(self, params: dict) -> None:
         self.manager.sort_channels_alpha()
         xbmc.executebuiltin("Container.Refresh")
+
+    # -------------------------------------------------------------------------
+    # clear_path_setting (Clear buttons under the folder settings)
+    # -------------------------------------------------------------------------
+
+    # Folder settings the Clear buttons may empty. Kodi's folder picker has
+    # no way to choose "nothing", so each of these has its own Clear button.
+    _CLEARABLE_PATH_SETTINGS = (
+        "channel_icon_folder", "shared_storage_path", "backup_path")
+
+    def clear_path_setting(self, params: dict) -> None:
+        setting_id = params.get("setting", "")
+        if setting_id not in self._CLEARABLE_PATH_SETTINGS:
+            log("[Router] clear_path_setting: refused unknown setting "
+                "'{}'".format(setting_id), xbmc.LOGWARNING)
+            return
+        if not self.addon.getSetting(setting_id):
+            xbmcgui.Dialog().notification(
+                self.addon.getLocalizedString(32000),
+                self.addon.getLocalizedString(31104),
+                xbmcgui.NOTIFICATION_INFO, 2000)
+            return
+        # Clearing shared_storage_path raises onSettingsChanged in
+        # service.py, which offers to copy the data back to local storage.
+        self.addon.setSetting(setting_id, "")
+        log("[Router] clear_path_setting: '{}' cleared".format(setting_id))
+        xbmcgui.Dialog().notification(
+            self.addon.getLocalizedString(32000),
+            self.addon.getLocalizedString(31103),
+            xbmcgui.NOTIFICATION_INFO, 2000)
 
     # -------------------------------------------------------------------------
     # open_channels (from settings)

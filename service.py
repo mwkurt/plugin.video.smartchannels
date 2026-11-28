@@ -21,6 +21,7 @@ import json
 import os
 import threading
 import time
+from urllib.parse import unquote
 
 import xbmc
 import xbmcaddon
@@ -44,8 +45,16 @@ from resources.lib.utils.logger    import log
 # the whole queue).  3.1.132.
 MAX_UNPLAYABLE_IN_A_ROW = 5
 # A Stop that arrives this soon after onPlayBackStarted, before any AV event,
-# is a failed open rather than a user stop.
-FAILED_OPEN_WINDOW_S = 15
+# is a failed open rather than a user stop.  Kodi can spend a long time trying
+# to reach an unreachable share before it gives up (15.4 s on 11/25 12:04, one
+# second past the old 15 s limit, which sent the channel to the home screen),
+# so the window is generous; a Stop of a file that is present is still handled
+# as an ordinary stop (3.1.177).
+FAILED_OPEN_WINDOW_S = 90
+# A scheduled block is put into Kodi's own playlist only while the playing item
+# still has at least this long to run, so Kodi cannot reach the end of the item
+# while the playlist is being changed.  3.1.171.
+LIVE_BLOCK_MIN_LEFT_S = 15
 # Kodi's full-screen video window id.
 WINDOW_FULLSCREEN_VIDEO = 12005
 # URL schemes whose existence xbmcvfs.exists can answer for a media file.
@@ -68,6 +77,18 @@ class StopReason(enum.Enum):
 
 class SmartChannelsPlayer(xbmc.Player):
     """Receives all Kodi playback callbacks. Owns all state advancement."""
+
+    # The file Kodi last reported as playing (set at onAVStarted), and the
+    # item that has just ended (set at the very start of onPlayBackEnded).
+    # Class-level defaults so a player built without __init__ still works.
+    # (3.1.169)
+    _now_file:   str | None  = None
+    _ended_item: dict | None = None
+    # The scheduled block this player has put into Kodi's own playlist, right
+    # behind the playing item, so that Kodi itself starts it when the item
+    # ends (3.1.171): {"channel_id", "files": [files in order], "index":
+    # playlist index of the first block item}.  None when no block is there.
+    _block_live: dict | None = None
 
     def __init__(self, addon: xbmcaddon.Addon):
         super().__init__()
@@ -160,10 +181,19 @@ class SmartChannelsPlayer(xbmc.Player):
         Ported from 2.x service.py.
         """
         try:
-            if not self.addon.getSettingBool("reset_watched"):
+            # A fresh Addon object: this service lives as long as Kodi runs,
+            # and the object made at start-up can keep the value the setting
+            # had then (Coming Up Next reads its settings the same way).
+            # 3.1.176.
+            addon = xbmcaddon.Addon()
+            enabled = addon.getSettingBool("reset_watched")
+            log("[service] reset watched: setting {}, episodeid={} "
+                "movieid={}".format("on" if enabled else "off",
+                                    episodeid, movieid))
+            if not enabled:
                 return
             from resources.lib.library import LibraryClient
-            lib = LibraryClient(self.addon)
+            lib = LibraryClient(addon)
             if episodeid and episodeid > 0:
                 lib.reset_watched_episode(episodeid)
             elif movieid and movieid > 0:
@@ -172,8 +202,15 @@ class SmartChannelsPlayer(xbmc.Player):
             log("[service] _reset_watched_if_enabled error: {}".format(exc),
                 level=xbmc.LOGWARNING)
 
-    def _maybe_start_block_reload(self) -> None:
+    def _maybe_start_block_reload(self, replacement: dict | None = None) -> None:
         """Fire a start_channel() reload when a scheduled block is waiting.
+
+        3.1.171: when the block was put into Kodi's own playlist when it fired
+        (_insert_block_into_playlist) and is still there, Kodi plays it by
+        itself and NO reload is made: the add-on only brings its own queue in
+        line with the disk (_complete_live_block_handoff) and appends
+        `replacement`, the episode drawn for the one that ended, to the end of
+        Kodi's playlist.  In every other case the reload below runs as before.
 
         Called from onPlayBackEnded AFTER the finished item is processed.
         When fire_block() has prepended block items to the disk queue while
@@ -200,7 +237,11 @@ class SmartChannelsPlayer(xbmc.Player):
             return
 
         # Never trigger off the back of a block item -- they chain naturally.
-        if self._queue and self._queue_pos > 0:
+        # Not when the block is live in Kodi's playlist (3.1.171): there the
+        # block's first item sits right behind the finished item in the
+        # in-memory queue, and a start event handled during the end handler
+        # has already moved the bookmark onto it.
+        if self._block_live is None and self._queue and self._queue_pos > 0:
             prev_item = self._queue[self._queue_pos - 1]
             if prev_item.get("_schedule_id"):
                 return
@@ -216,6 +257,15 @@ class SmartChannelsPlayer(xbmc.Player):
         try:
             _mgr_sync = self._get_manager()
             _disk_q   = _mgr_sync.get_channel_queue(ch_id) if _mgr_sync else None
+            if self._block_live is not None:
+                if _disk_q and self._live_block_intact(_disk_q):
+                    self._complete_live_block_handoff(
+                        ch_id, _disk_q, replacement, "end")
+                    return
+                log("[service] block live: the block is no longer in Kodi's "
+                    "playlist as it was put there - restarting the channel "
+                    "instead", level=xbmc.LOGWARNING)
+                self._block_live = None
             if _disk_q:
                 self._queue     = _disk_q
                 self._queue_pos = 0
@@ -247,6 +297,257 @@ class SmartChannelsPlayer(xbmc.Player):
                     level=xbmc.LOGWARNING)
 
         threading.Thread(target=_reload, daemon=True).start()
+
+    # =========================================================================
+    # Block put into Kodi's own playlist when it fires  (3.1.171)
+    # =========================================================================
+    #
+    # Kodi starts the next item of ITS playlist the instant an item ends,
+    # before any add-on code can react.  With the block only on the disk queue
+    # that next item was the ordinary one, which then played for several
+    # seconds until the reload replaced it (Mark, 11/24).  So when a block
+    # fires on the channel being watched, its items are inserted into Kodi's
+    # playlist right behind the playing item; Kodi's own next item is then the
+    # block, the add-on brings its queue in line afterwards, and no restart is
+    # made.  Whenever anything does not look exactly as expected the old reload
+    # at the boundary runs instead (_maybe_start_block_reload).
+
+    @staticmethod
+    def _same_path(a, b) -> bool:
+        """Two paths name the same file: equal, or equal once URL codes
+        (%20 ...) are decoded - Kodi may hand a playlist path back in either
+        form.  Used only to compare, never to open anything."""
+        a, b = a or "", b or ""
+        return a == b or unquote(a) == unquote(b)
+
+    def _append_to_kodi_playlist(self, items: list, why: str) -> None:
+        """Add `items` to the END of Kodi's video playlist."""
+        if not items:
+            return
+        try:
+            from resources.lib.player import _make_listitem
+            kodi_playlist = xbmc.PlayList(xbmc.PLAYLIST_VIDEO)
+            size_before = kodi_playlist.size()
+            for it in items:
+                kodi_playlist.add(it["file"], _make_listitem(it))
+            log("[service] {}: appended {} item(s) to Kodi playlist "
+                "(size {}->{}): {}".format(
+                    why, len(items), size_before, kodi_playlist.size(),
+                    ", ".join(i.get("title", "?") for i in items)))
+        except Exception as exc:
+            log("[service] {}: playlist update error: {}".format(why, exc),
+                level=xbmc.LOGWARNING)
+
+    def _insert_block_into_playlist(self, channel: dict) -> bool:
+        """Put the block that has just fired on the playing channel into
+        Kodi's playlist right behind the playing item.  True when done.
+
+        Only done when everything agrees: Kodi is playing this channel's
+        current item, that item is where the add-on's queue says, the disk
+        queue is [block..., current, ...], and at least LIVE_BLOCK_MIN_LEFT_S
+        seconds of the item remain.  Any doubt returns False and leaves
+        everything as it was (the reload at the boundary then does the work).
+        """
+        try:
+            ch_id = channel.get("id", "")
+            if not ch_id or ch_id != self._channel_id or not self.isPlaying():
+                return False
+            if self._block_live is not None:
+                return False
+            try:
+                left = float(self.getTotalTime()) - float(self.getTime())
+            except Exception:
+                return False
+            if left < LIVE_BLOCK_MIN_LEFT_S:
+                log("[service] block live: only {:.0f}s left - the block "
+                    "starts through the reload instead".format(left))
+                return False
+
+            manager = self._get_manager()
+            disk_q  = manager.get_channel_queue(ch_id) if manager else None
+            if not disk_q:
+                return False
+            n = 0
+            while n < len(disk_q) and disk_q[n].get("_schedule_id"):
+                n += 1
+            if n == 0 or n >= len(disk_q):
+                return False
+            block = list(disk_q[:n])
+
+            kodi_file = self._get_kodi_playing_file()
+            with self._lock:
+                mem, pos = self._queue, self._queue_pos
+                if (not kodi_file or self._now_file != kodi_file
+                        or not (0 <= pos < len(mem))
+                        or mem[pos].get("file") != kodi_file
+                        or disk_q[n].get("file") != kodi_file):
+                    log("[service] block live: the queue does not match what "
+                        "Kodi is playing - not inserted")
+                    return False
+                # What follows the playing item must be the same in memory
+                # and on disk (the block was written in front of it).
+                tail_mem  = [i.get("file") for i in mem[pos:pos + 4]]
+                tail_disk = [i.get("file") for i in disk_q[n:n + 4]]
+                if tail_mem != tail_disk:
+                    log("[service] block live: queue in memory and on disk "
+                        "differ - not inserted")
+                    return False
+
+            kodi_playlist = xbmc.PlayList(xbmc.PLAYLIST_VIDEO)
+            k = kodi_playlist.getposition()
+            size_before = kodi_playlist.size()
+            if not (0 <= k < size_before):
+                return False
+            if not self._same_path(kodi_playlist[k].getPath(), kodi_file):
+                log("[service] block live: Kodi's playlist position is not the "
+                    "playing item - not inserted")
+                return False
+            if (k + 1 < size_before and pos + 1 < len(mem)
+                    and not self._same_path(kodi_playlist[k + 1].getPath(),
+                                            mem[pos + 1].get("file"))):
+                log("[service] block live: Kodi's playlist differs from the "
+                    "queue after the playing item - not inserted")
+                return False
+
+            from resources.lib.player import _make_listitem
+            for i, it in enumerate(block):
+                kodi_playlist.add(it["file"], _make_listitem(it), k + 1 + i)
+            ok = kodi_playlist.size() == size_before + n and all(
+                self._same_path(kodi_playlist[k + 1 + i].getPath(), it["file"])
+                for i, it in enumerate(block))
+            if not ok:
+                log("[service] block live: Kodi's playlist is not as expected "
+                    "after the insert (size {}->{}) - the reload at the "
+                    "boundary will rebuild it".format(
+                        size_before, kodi_playlist.size()),
+                    level=xbmc.LOGWARNING)
+                return False
+
+            with self._lock:
+                if (self._channel_id != ch_id or self._now_file != kodi_file
+                        or self._queue is not mem or self._queue_pos != pos):
+                    log("[service] block live: playback moved on during the "
+                        "insert - the reload at the boundary will rebuild "
+                        "the playlist", level=xbmc.LOGWARNING)
+                    return False
+                self._queue = mem[:pos + 1] + block + mem[pos + 1:]
+                self._block_live = {
+                    "channel_id": ch_id,
+                    "current":    kodi_file,
+                    "files":      [it["file"] for it in block],
+                    "kodi_pos":   k,
+                }
+            log("[service] block live: {} block item(s) put into Kodi's "
+                "playlist behind '{}' (Kodi position {}, {:.0f}s left)".format(
+                    n, mem[pos].get("title", "?"), k, left))
+            journal.record(
+                "block_live_insert", ch=manager.journal_channel_name(ch_id),
+                count=n, kodi_pos=k, left=int(left),
+                items=[journal.item_summary(i) for i in block])
+            return True
+        except Exception as exc:
+            log("[service] _insert_block_into_playlist error: {}".format(exc),
+                level=xbmc.LOGWARNING)
+            return False
+
+    def _live_block_intact(self, disk_q: list, live: dict | None = None) -> bool:
+        """True when the disk queue starts with the block that was put into
+        Kodi's playlist and Kodi's playlist still holds it right behind the
+        position it was put at.  `live` defaults to self._block_live."""
+        live = live or self._block_live
+        if not live or not disk_q:
+            return False
+        files = live["files"]
+        n = len(files)
+        if len(disk_q) < n:
+            return False
+        for i in range(n):
+            if (disk_q[i].get("file") != files[i]
+                    or not disk_q[i].get("_schedule_id")):
+                return False
+        try:
+            kodi_playlist = xbmc.PlayList(xbmc.PLAYLIST_VIDEO)
+            base = live["kodi_pos"] + 1
+            if kodi_playlist.size() < base + n:
+                return False
+            return all(self._same_path(kodi_playlist[base + i].getPath(),
+                                       files[i]) for i in range(n))
+        except Exception:
+            return False
+
+    def _complete_live_block_handoff(self, ch_id: str, disk_q: list,
+                                     replacement: dict | None,
+                                     source: str) -> None:
+        """The playing item ended and its block is already in Kodi's playlist:
+        bring the in-memory queue in line with the disk queue (block first,
+        bookmark 0) and add the replacement of the finished item to the end of
+        Kodi's playlist.  No restart: Kodi is already playing the block."""
+        with self._lock:
+            live = self._block_live
+            self._block_live = None
+            self._queue      = disk_q
+            self._queue_pos  = 0
+        count = len(live["files"]) if live else 0
+        self._append_to_kodi_playlist(
+            [replacement] if replacement else [], "live block hand-off")
+        log("[service] block live: hand-off complete ({}): {} block item(s) "
+            "play from Kodi's playlist, no restart (queue {} items)".format(
+                source, count, len(disk_q)))
+        journal.record(
+            "block_live_handoff",
+            ch=self._get_manager().journal_channel_name(ch_id),
+            via=source, count=count, queue_len=len(disk_q),
+            item=journal.item_summary(replacement) if replacement else None)
+
+    def _live_block_skip_handoff(self, channel_id: str,
+                                 now_file: str) -> tuple:
+        """The user pressed Next on the playing item and Kodi went to the
+        first item of the block that is in its playlist.  The skipped item is
+        consumed with its replacement as for any skip, the block stays in
+        front, and the in-memory queue is brought in line with the disk.
+
+        CALLER HOLDS self._lock.  Returns (handled, replacements): the
+        replacements still have to be added to Kodi's playlist, outside the
+        lock.  When this returns (False, []) nothing was changed and the
+        ordinary skip detection runs.
+        """
+        live = self._block_live
+        self._block_live = None
+        try:
+            manager = self._get_manager()
+            disk_q  = manager.get_channel_queue(channel_id)
+            n = len(live["files"])
+            if (not disk_q or len(disk_q) <= n
+                    or disk_q[n].get("file") != live["current"]
+                    or not self._live_block_intact(disk_q, live)):
+                log("[service] block live: Next pressed but the queue is not "
+                    "as expected - ordinary skip handling")
+                return False, []
+            # Pre-block order [skipped, block..., rest] so that the shared
+            # skip routine consumes exactly the skipped item.
+            q2 = [disk_q[n]] + disk_q[:n] + disk_q[n + 1:]
+            skipped = q2[0]
+            replacements, _blocks = manager.skip_items_with_replacement(
+                channel_id, q2, 1)
+            manager.write_channel_queue(channel_id, q2)
+            self._queue     = q2
+            self._queue_pos = 0
+            # The block is playing from Kodi's playlist: nothing is waiting
+            # for the end of an item any more.
+            self._pending_block_channel = None
+            self._block_count_last      = None
+            log("[service] block live: Next on '{}' - it is replaced by {} "
+                "item(s), the block plays first".format(
+                    skipped.get("title", "?"), len(replacements)))
+            journal.record(
+                "block_live_next", ch=manager.journal_channel_name(channel_id),
+                count=n, skipped=journal.item_summary(skipped),
+                replaced=[journal.item_summary(r) for r in replacements])
+            return True, replacements
+        except Exception as exc:
+            log("[service] _live_block_skip_handoff error: {}".format(exc),
+                level=xbmc.LOGWARNING)
+            return False, []
 
     def _count_block_item(self, schedule_id: str, item: dict,
                           source: str) -> None:
@@ -319,6 +620,7 @@ class SmartChannelsPlayer(xbmc.Player):
     def _on_av_started_worker(self) -> None:
         self._av_seen = True
         self._unplayable_streak = 0
+        self._note_total_time()
         try:
             channel_id = self._read_active_channel_id()
             if not channel_id:
@@ -336,9 +638,20 @@ class SmartChannelsPlayer(xbmc.Player):
                 channel_switched = (channel_id != self._channel_id)
                 if channel_switched:
                     self._queue_pos = 0
+                    self._block_live = None
+                    # A flag left from another channel is stale (3.1.172).
+                    # One for THIS channel is kept: the scheduler may have
+                    # just fired a block for it.
+                    _pend = self._pending_block_channel
+                    if _pend is not None and _pend.get("id") != channel_id:
+                        self._pending_block_channel = None
+                        self._block_count_last      = None
 
                 self._channel_id = channel_id
                 self._channel    = channel
+                # What Kodi is really playing.  The queue bookmark is checked
+                # against it when an item ends or is stopped (3.1.169).
+                self._now_file   = now_playing_file or None
                 # Use in-memory queue when channel unchanged — it was already
                 # updated by _do_replacement_inner which holds the lock during
                 # its queue write. Only read disk on switch or cold start.
@@ -346,8 +659,31 @@ class SmartChannelsPlayer(xbmc.Player):
                     self._queue = self._get_manager().get_channel_queue(
                         channel_id)
 
+                # 3.1.171: a block put into Kodi's playlist when it fired and
+                # a first block item that starts while the finished-item
+                # handler is NOT running means the user pressed Next on the
+                # item that was playing.  Handled here, with the lock held
+                # (the same lock also makes a second quick Next wait).
+                live_handled = False
+                live_appends: list = []
+                if (self._block_live is not None and now_playing_file
+                        and not channel_switched
+                        and not self._block_reload_preparing):
+                    if now_playing_file == self._block_live["files"][0]:
+                        live_handled, live_appends = \
+                            self._live_block_skip_handoff(
+                                channel_id, now_playing_file)
+                    elif now_playing_file != self._block_live["current"]:
+                        log("[service] block live: something else is playing "
+                            "- the block is handled as an ordinary queue")
+                        self._block_live = None
+
                 new_pos = 0
-                if now_playing_file:
+                if live_handled:
+                    log("[service] onAVStarted: block live - Next on the "
+                        "playing item, block item 1 plays (queue_len={})"
+                        .format(len(self._queue)))
+                elif now_playing_file:
                     found = next(
                         (i for i, item in enumerate(self._queue)
                          if item.get("file") == now_playing_file), None)
@@ -411,6 +747,10 @@ class SmartChannelsPlayer(xbmc.Player):
                 snap_queue   = self._queue
                 snap_channel = self._channel
 
+            # Kodi playlist change outside the lock (it may block).
+            if live_appends:
+                self._append_to_kodi_playlist(live_appends, "live block Next")
+
             log("[service] onAVStarted: playing queue[{}] '{}'".format(
                 new_pos,
                 snap_queue[new_pos].get("title", "?") if snap_queue else "?"))
@@ -470,6 +810,9 @@ class SmartChannelsPlayer(xbmc.Player):
 
     def onPlayBackEnded(self) -> None:
         log("[service] onPlayBackEnded")
+        # Take the finished item BEFORE anything can move the queue bookmark
+        # (a start event of the next item, a replacement).  3.1.169.
+        self._ended_item = self._playing_item()
         self._journal_play("play_end")
         # A scheduled block is waiting for this item to end: the end handler
         # will replace the finished episode on disk and reload the queue
@@ -483,6 +826,51 @@ class SmartChannelsPlayer(xbmc.Player):
             self._on_playback_ended()
         finally:
             self._block_reload_preparing = False
+            self._ended_item = None
+
+    def _playing_item(self) -> dict | None:
+        """The queue item Kodi is playing now.
+
+        The bookmark (_queue_pos) is trusted only while queue[_queue_pos] is the
+        file Kodi reported at onAVStarted.  If it is not, and that file is in the
+        queue, the bookmark is moved to it (the nearest one when the same file
+        is queued twice) and the correction is logged and journalled.  When Kodi's
+        file is unknown or not in the queue the bookmark is used as before.
+        Reads only the in-memory queue; takes no lock (callbacks may already hold
+        it).  3.1.169: Garage PC 11/22, bookmark one ahead for hours.
+        """
+        queue = self._queue
+        pos   = self._queue_pos
+        if not queue:
+            return None
+        now = self._now_file
+        if now:
+            if 0 <= pos < len(queue) and queue[pos].get("file") == now:
+                return queue[pos]
+            found = [i for i, it in enumerate(queue) if it.get("file") == now]
+            if found:
+                new_pos = min(found, key=lambda i: abs(i - pos))
+                log("[service] queue position healed: {} -> {} ('{}')".format(
+                    pos, new_pos, queue[new_pos].get("title", "?")))
+                try:
+                    journal.record(
+                        "pos_healed",
+                        ch="{} ({})".format(
+                            (self._channel or {}).get("name", "?"),
+                            str(self._channel_id)[:8]),
+                        was=pos, now=new_pos,
+                        item=journal.item_summary(queue[new_pos]))
+                except Exception:
+                    pass
+                self._queue_pos = new_pos
+                return queue[new_pos]
+        return queue[pos] if 0 <= pos < len(queue) else None
+
+    def _finished_item(self) -> dict | None:
+        """The item that has just ended: the snapshot taken at the start of
+        onPlayBackEnded, or the playing item when called without it."""
+        return self._ended_item if self._ended_item is not None \
+            else self._playing_item()
 
     def _journal_play(self, event: str, **extra) -> None:
         """Journal a playback event with the item at the current queue
@@ -507,6 +895,30 @@ class SmartChannelsPlayer(xbmc.Player):
         except Exception:
             pass
 
+    def _block_waiting_on_disk(self) -> bool:
+        """True when a scheduled block is really waiting on this channel.
+
+        3.1.172: _pending_block_channel is raised by the scheduler tick and
+        cleared only when an item end uses it.  After a stop or a channel
+        switch it could be left raised with no block behind it, and the next
+        ordinary episode end then reloaded the channel for nothing (the
+        episode restarted from the beginning).  A block is waiting when it is
+        live in Kodi's playlist or any item of the disk queue carries a
+        schedule id.  When the disk queue cannot be read the answer is True,
+        so the old behaviour is kept.
+        """
+        if self._block_live is not None:
+            return True
+        try:
+            disk_q = self._get_manager().get_channel_queue(self._channel_id)
+        except Exception as exc:
+            log("[service] block check: disk queue unreadable: {}".format(exc),
+                level=xbmc.LOGWARNING)
+            return True
+        if not disk_q:
+            return True
+        return any(it.get("_schedule_id") for it in disk_q)
+
     def _on_playback_ended(self) -> None:
         self._stop_reason = StopReason.NATURAL
         self._stop_poll()
@@ -514,22 +926,27 @@ class SmartChannelsPlayer(xbmc.Player):
         if not self._channel_id:
             return
 
-        if self._queue and self._queue_pos < len(self._queue):
-            finished_item = self._queue[self._queue_pos]
+        finished_item = self._finished_item()
+        if finished_item is not None:
             manager = self._get_manager()
             manager.clear_resume_position(
                 self._channel_id, finished_item.get("file", ""))
 
             # Capture real duration for folder items that used the default.
-            # getTotalTime() is still valid at onPlayBackEnded — Kodi
-            # retains the file metadata until the next item starts.
+            # The length is the one noted at AV start (3.1.178): at
+            # onPlayBackEnded Kodi has usually opened the next playlist item
+            # already, so getTotalTime() no longer belongs to this one.
             # Writes a companion NFO and updates the queue entry in place
             # so the next queue build uses the real duration. (spec §20)
             if (finished_item.get("is_folder_item")
                     and finished_item.get("duration_is_default", False)):
                 try:
-                    _real_dur = int(self.getTotalTime() or 0)
-                    if _real_dur > 0:
+                    _real_dur = self._real_duration_of(
+                        finished_item.get("file", ""))
+                    if _real_dur <= 0:
+                        log("[service] folder duration: real length not "
+                            "known for {}".format(finished_item.get("file")))
+                    else:
                         _folder_file = finished_item.get("file", "")
                         _folder_cid  = (finished_item.get("_channel_id")
                                         or finished_item.get("channel_id")
@@ -574,10 +991,8 @@ class SmartChannelsPlayer(xbmc.Player):
         # If the finished item belonged to a scheduled block, count it
         # and pop it from the disk queue (no 1-for-1 replacement — the source
         # channel already replenished itself when fire_block() ran).
-        if (self._queue and
-                self._queue_pos < len(self._queue) and
-                self._queue[self._queue_pos].get("_schedule_id")):
-            finished_sched = self._queue[self._queue_pos]
+        if finished_item is not None and finished_item.get("_schedule_id"):
+            finished_sched = finished_item
             self._count_block_item(
                 finished_sched["_schedule_id"], finished_sched, "natural end")
             # Pop the block item from the disk queue so it cannot replay if
@@ -604,22 +1019,32 @@ class SmartChannelsPlayer(xbmc.Player):
         # wherever it sits (matched by file path) and append one replacement so
         # the 1-for-1 invariant is maintained.  start_channel() then reloads
         # from the corrected disk queue: [block1, block2, ..., replacements...].
+        if (self._pending_block_channel is not None
+                and not self._block_waiting_on_disk()):
+            log("[service] block reload flag was stale (no block on disk) - "
+                "dropped, no reload")
+            self._pending_block_channel = None
+            self._block_count_last      = None
+            self._block_reload_preparing = False
+
         if self._pending_block_channel is not None:
             # (the caller raised _block_reload_preparing and clears it; set
             # here too in case the block was queued after that check)
             self._block_reload_preparing = True
-            self._consume_finished_before_block_reload()
+            replacement = self._consume_finished_before_block_reload()
             self._queue_pos += 1
-            self._maybe_start_block_reload()
+            self._maybe_start_block_reload(replacement)
             return
 
-        self._do_replacement()
-        # Advance BEFORE onPlayBackStarted fires for the next item.
-        # Without this, the skip detector in onPlayBackStarted sees
-        # new_pos (1) > self._queue_pos (0) and fires a false skip,
-        # consuming an extra replacement and advancing ep_pos one step
-        # too far.
-        self._queue_pos += 1
+        # A successful replacement has already put the next item at index 0
+        # of the in-memory queue and set the bookmark to 0, under the lock
+        # (3.1.169).  The old "+= 1" here could run AFTER the next item's start
+        # event had reset the bookmark and left it one ahead for the whole
+        # next episode (Garage PC 11/22).  Only when nothing was replaced
+        # (disk queue unreadable) is the bookmark advanced as before, so the
+        # next item's start event is not read as a skip.
+        if not self._do_replacement():
+            self._queue_pos += 1
         # Trigger block reload if one was set by _tick_scheduler while this
         # item was playing (fires at the natural boundary — spec §14).
         self._maybe_start_block_reload()
@@ -682,8 +1107,8 @@ class SmartChannelsPlayer(xbmc.Player):
         if not self._channel_id:
             return
 
-        if self._queue and self._queue_pos < len(self._queue):
-            stopped_item = self._queue[self._queue_pos]
+        stopped_item = self._playing_item()
+        if stopped_item is not None:
             if self._resume_pos > 10:
                 self._get_manager().save_resume_position(
                     self._channel_id,
@@ -720,6 +1145,11 @@ class SmartChannelsPlayer(xbmc.Player):
         self._channel    = None
         self._queue      = []
         self._queue_pos  = 0
+        self._now_file   = None
+        self._block_live = None
+        # A block that was waiting for an item to end is not waiting any more
+        # once the channel is stopped (3.1.172).
+        self._pending_block_channel = None
 
     def _release_stopped_channel(self, stopped_channel: str) -> None:
         # The user stopped the channel: free it for other devices at once.
@@ -766,6 +1196,38 @@ class SmartChannelsPlayer(xbmc.Player):
             log("[service] shutdown: overlay error: {}".format(exc),
                 level=xbmc.LOGWARNING)
 
+    @staticmethod
+    def _file_is_missing(path: str) -> bool:
+        """True only for a file that is really absent: a path on a scheme the
+        add-on can check (or a plain path) that Kodi's VFS says does not
+        exist.  Empty paths and other schemes (plugin:// ...) are never
+        judged missing."""
+        if not path:
+            return False
+        scheme = path.split("://", 1)[0].lower() if "://" in path else ""
+        if scheme and scheme not in _CHECKABLE_SCHEMES:
+            return False
+        return not xbmcvfs.exists(path)
+
+    def _failed_open_index(self, queue: list) -> int:
+        """Index in `queue` (the disk queue) of the item Kodi failed to open,
+        or -1 when the Stop is not a failed open.
+
+        0: the front item is missing.  1: the front item is present and is
+        the one that was playing (self._now_file) and the item behind it is
+        missing - the user pressed Next onto a missing file (Mark, 11/25:
+        the channel ended at the home screen).  Anything else: -1."""
+        if not queue:
+            return -1
+        if self._file_is_missing(queue[0].get("file", "") or ""):
+            return 0
+        now_file = getattr(self, "_now_file", None)
+        if (now_file and len(queue) > 1
+                and self._same_path(now_file, queue[0].get("file", ""))
+                and self._file_is_missing(queue[1].get("file", "") or "")):
+            return 1
+        return -1
+
     def _handle_unplayable_open(self, channel_id: str) -> bool:
         """The item Kodi just tried to open is missing: skip it and carry on.
 
@@ -789,18 +1251,23 @@ class SmartChannelsPlayer(xbmc.Player):
                 queue = manager.get_channel_queue(channel_id)
                 if not queue:
                     return False
-                front = queue[0]
-                path  = front.get("file", "") or ""
-                scheme = path.split("://", 1)[0].lower() if "://" in path else ""
-                if (not path or (scheme and scheme not in _CHECKABLE_SCHEMES)
-                        or xbmcvfs.exists(path)):
+                # Index of the item that failed to open.  0 when the front of
+                # the queue is missing (the previous item ended by itself and
+                # was replaced).  1 when the front item is the one the user
+                # just pressed Next on - it still plays as far as the queue is
+                # concerned, because no start event came for the next item -
+                # and the item behind it is missing (3.1.175).
+                failed = self._failed_open_index(queue)
+                if failed < 0:
                     log("[service] stopped before playback began: '{}' is "
                         "present - handled as a normal stop".format(
-                            front.get("title", "?")))
+                            queue[0].get("title", "?")))
                     return False
+                front = queue[failed]
+                path  = front.get("file", "") or ""
 
-                neighbours = [it.get("file", "") for it in queue[1:3]
-                              if it.get("file")]
+                neighbours = [it.get("file", "") for it in
+                              queue[failed + 1:failed + 3] if it.get("file")]
                 if neighbours and not any(
                         xbmcvfs.exists(f) for f in neighbours):
                     log("[service] unplayable item '{}' but its neighbours "
@@ -825,7 +1292,8 @@ class SmartChannelsPlayer(xbmc.Player):
                         front.get("season", "?"), front.get("episode", "?"),
                         path), level=xbmc.LOGWARNING)
                 replacements, block_items = \
-                    manager.skip_items_with_replacement(channel_id, queue, 1)
+                    manager.skip_items_with_replacement(
+                        channel_id, queue, failed + 1)
                 manager.write_channel_queue(channel_id, queue)
                 log("[service] unplayable item popped; replacement: {}".format(
                     ", ".join(r.get("title", "?") for r in replacements)
@@ -938,9 +1406,11 @@ class SmartChannelsPlayer(xbmc.Player):
     # 1-for-1 replacement  (spec §7.3)
     # =========================================================================
 
-    def _consume_finished_before_block_reload(self) -> None:
+    def _consume_finished_before_block_reload(self) -> dict | None:
         """Consume the just-finished episode from the disk queue before a
-        block reload.
+        block reload.  Returns the replacement appended to the queue (None
+        when nothing was appended or anything went wrong), so that the live
+        block hand-off can add it to the end of Kodi's playlist (3.1.171).
 
         fire_block() prepended N block items to the disk queue while the
         channel was playing.  The finished episode therefore sits at queue[N]
@@ -953,12 +1423,12 @@ class SmartChannelsPlayer(xbmc.Player):
         pre-block layout, so queue_pos correctly points to the finished item.
         """
         try:
-            if not (self._queue and self._queue_pos < len(self._queue)):
+            finished_item = self._finished_item()
+            if finished_item is None:
                 log("[service] _consume_finished_before_block_reload: "
                     "no finished item in in-memory queue — skipping")
                 return
 
-            finished_item = self._queue[self._queue_pos]
             finished_file = finished_item.get("file", "")
 
             manager = self._get_manager()
@@ -986,12 +1456,20 @@ class SmartChannelsPlayer(xbmc.Player):
             log("[service] _consume_finished_before_block_reload: removed '{}' "
                 "from disk queue at index {}".format(
                     consumed_item.get("title", "?"), removed_idx))
+            journal.record(
+                "pop", ch=manager.journal_channel_name(self._channel_id),
+                src=journal.chain(1, 4), via="block_reload",
+                at=removed_idx, queue_after=len(queue),
+                item=journal.item_summary(consumed_item))
 
             # Append one replacement — same logic as normal 1-for-1.
             consumed_cid = (consumed_item.get("_channel_id")
                             or consumed_item.get("channel_id", ""))
+            replacement = None
             if manager.is_combo_channel(consumed_cid):
+                q_before = len(queue)
                 self._handle_combo_slot(manager, consumed_item, queue)
+                replacement = queue[-1] if len(queue) > q_before else None
             else:
                 replacement = manager.get_one_replacement(
                     self._channel_id, consumed_item, current_queue=queue)
@@ -1000,22 +1478,31 @@ class SmartChannelsPlayer(xbmc.Player):
                     log("[service] _consume_finished_before_block_reload: "
                         "appended '{}' as replacement".format(
                             replacement.get("title", "?")))
+            journal.record(
+                "append", ch=manager.journal_channel_name(self._channel_id),
+                via="block_reload",
+                item=journal.item_summary(replacement) if replacement else None,
+                queue_now=len(queue))
 
             manager.write_channel_queue(self._channel_id, queue)
+            return replacement
 
         except Exception as exc:
             log("[service] _consume_finished_before_block_reload error: {}"
                 .format(exc), level=xbmc.LOGWARNING)
+        return None
 
-    def _do_replacement(self) -> None:
+    def _do_replacement(self) -> bool:
+        """True when the in-memory queue was replaced (and the bookmark set)."""
         try:
-            self._do_replacement_inner()
+            return bool(self._do_replacement_inner())
         except Exception as exc:
             import traceback
             log("[service] _do_replacement EXCEPTION: {}\n{}".format(
                 exc, traceback.format_exc()))
+            return False
 
-    def _do_replacement_inner(self) -> None:
+    def _do_replacement_inner(self) -> bool:
         # Hold the lock for the entire queue read-pop-replace-write cycle.
         # This ensures _on_av_started_worker (background thread) always sees
         # a fully consistent self._queue — never a partially updated state.
@@ -1028,14 +1515,14 @@ class SmartChannelsPlayer(xbmc.Player):
         with self._lock:
             if not self._channel_id:
                 log("[service] _do_replacement: early return — no channel_id")
-                return
+                return False
 
             manager = self._get_manager()
 
             queue = manager.get_channel_queue(self._channel_id)
             if not queue:
                 log("[service] _do_replacement: early return — queue empty")
-                return
+                return False
 
             # queue[0] is always the consumed item.
             consumed_item = queue.pop(0)
@@ -1075,6 +1562,10 @@ class SmartChannelsPlayer(xbmc.Player):
 
             manager.write_channel_queue(self._channel_id, queue)
             self._queue = queue
+            # The finished item is gone from the front: the next item is
+            # index 0.  Set together with the queue, under the lock, so the
+            # next start event can never see one without the other.  3.1.169
+            self._queue_pos = 0
 
         # Kodi playlist ops outside lock — they may block and are not
         # shared state that _on_av_started_worker cares about.
@@ -1091,6 +1582,7 @@ class SmartChannelsPlayer(xbmc.Player):
             except Exception as exc:
                 log("[service] _do_replacement: playlist update error: {}"
                     .format(exc))
+        return True
 
     def _handle_combo_slot(self, manager, consumed_item: dict,
                             queue: list) -> None:
@@ -1362,6 +1854,34 @@ class SmartChannelsPlayer(xbmc.Player):
             return self.getPlayingFile()
         except Exception:
             return None
+
+    def _note_total_time(self) -> None:
+        """Remember the real length of the file that has just started.
+        Kodi has already opened the NEXT playlist item by the time
+        onPlayBackEnded arrives, so getTotalTime() is no longer the finished
+        item's length there (3.1.178).  Keeps the last few (file, seconds)."""
+        try:
+            secs = int(self.getTotalTime() or 0)
+            path = self.getPlayingFile()
+        except Exception:
+            return
+        if not path or secs <= 0:
+            return
+        totals = [t for t in getattr(self, "_av_totals", [])
+                  if not self._same_path(t[0], path)]
+        totals.append((path, secs))
+        self._av_totals = totals[-4:]
+
+    def _real_duration_of(self, file_path: str) -> int:
+        """Real length in seconds of a finished file: the length noted when
+        it started, else getTotalTime() (valid when nothing follows it)."""
+        for path, secs in reversed(getattr(self, "_av_totals", [])):
+            if self._same_path(path, file_path):
+                return secs
+        try:
+            return int(self.getTotalTime() or 0)
+        except Exception:
+            return 0
 
 
 # ---------------------------------------------------------------------------
@@ -1714,13 +2234,23 @@ def _tick_scheduler(player: SmartChannelsPlayer) -> None:
         if playing_id and playing_id in fired_targets:
             # The target channel is currently playing — schedule a reload
             # at the next natural episode boundary.
-            if player._pending_block_channel is None:
-                ch = manager.get_channel(playing_id)
-                if ch:
-                    player._pending_block_channel = ch
-                    log("[service] _tick_scheduler: block fired on active "
-                        "channel '{}' — reload pending at next boundary".format(
-                            ch.get("name", playing_id)))
+            # 3.1.172: fire_block() refuses while the channel still holds an
+            # unplayed block, so a block reported here is a new one; a flag
+            # still raised from an earlier one is stale and is replaced.
+            ch = manager.get_channel(playing_id)
+            if ch:
+                if player._pending_block_channel is not None:
+                    log("[service] _tick_scheduler: replacing a stale "
+                        "block reload flag")
+                player._pending_block_channel = ch
+                log("[service] _tick_scheduler: block fired on active "
+                    "channel '{}' — reload pending at next boundary".format(
+                        ch.get("name", playing_id)))
+                # 3.1.171: put the block into Kodi's own playlist right
+                # behind the playing item, so that Kodi's next item IS the
+                # block and nothing else plays in between.  When this is
+                # not possible the reload at the boundary runs as before.
+                player._insert_block_into_playlist(ch)
     except Exception as exc:
         log("[service] _tick_scheduler error: {}".format(exc),
             level=xbmc.LOGWARNING)
@@ -1762,6 +2292,9 @@ def _service_ensure_caches(addon: xbmcaddon.Addon,
     def _build_songs():
         if manager.library.songs_cache_exists():
             log("[service] Songs cache already present — skipping")
+            return
+        if manager.library.songs_cache_build_running():
+            log("[service] Songs cache build already running — skipping")
             return
         log("[service] Songs cache missing — building in background")
         xbmc.executebuiltin("Notification({},{},{},)".format(

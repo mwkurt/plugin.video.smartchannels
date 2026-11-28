@@ -20,6 +20,7 @@ import xbmc
 from resources.lib.channels.base import BaseQueueBuilder
 from resources.lib.channels.interleave import slot_item_count
 from resources.lib.utils.logger  import log
+from resources.lib.utils.paths   import display_name
 
 # State key templates — all scoped to combo channel + slot
 _TV_NEXT_EP_KEY    = "combo:{}:slot:{}:tv_next_ep"
@@ -298,10 +299,7 @@ class ComboQueueBuilder(BaseQueueBuilder):
         # (e.g. "1950s" or "Cartoon College") rather than individual
         # file names like "1950s CAPTAIN KANGAROO".
         if slot.get("silent", False):
-            import re as _re
-            _leaf = _re.split(r"[/\\]",
-                              folder_path.rstrip("/").rstrip("\\"))
-            folder_label = _leaf[-1] if _leaf else folder_path
+            folder_label = display_name(folder_path) or folder_path
             for item in items:
                 item["title"] = folder_label
 

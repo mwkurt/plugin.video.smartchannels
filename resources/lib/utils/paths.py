@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+from urllib.parse import unquote
 
 import xbmc
 import xbmcaddon
@@ -40,6 +42,66 @@ def clean_path_setting(raw) -> str:
     quotes removed (Windows "Copy as path" adds quotes).  None gives "".
     """
     return (raw or "").strip().strip('"').strip()
+
+
+def display_name(path: str, strip_extension: bool = False) -> str:
+    """
+    Return the last part of a folder or file path as a name to show the person.
+
+    A trailing "/" or "\\" is ignored.  On a network or URL path (one that
+    contains "://") the URL codes are turned back into characters, so
+    "smb://Server/TV/Cartoon%20College" shows as "Cartoon College".  A local
+    path is left exactly as it is, so a folder that really has "%20" in its
+    name keeps it.  With strip_extension the last ".ext" is removed.  An empty
+    or missing path gives "".  (3.1.169: the one place that cuts a name.)
+    """
+    if not path:
+        return ""
+    name = re.split(r"[/\\]", path.rstrip("/\\"))[-1]
+    if "://" in path:
+        name = unquote(name)
+    if strip_extension:
+        name = os.path.splitext(name)[0]
+    return name
+
+
+def folder_item_names(file_path: str, title: str) -> tuple:
+    """
+    Split a Folder-channel item into (folder name, program name) for display.
+
+    The folder name is the name of the folder the file is in (URL codes
+    decoded on network paths, as display_name does).  The program name is the
+    item title; when the title starts with "<folder name> - " (the usual
+    naming, "Cartoon College - Animated Pastorals") that part is removed,
+    because the folder name is shown on its own line.  A title that does not
+    start that way is returned whole.  Display only.  (3.1.179)
+    """
+    title = title or ""
+    parts = re.split(r"[/\\]", (file_path or "").rstrip("/\\"))
+    folder = parts[-2] if len(parts) >= 2 else ""
+    if "://" in (file_path or ""):
+        folder = unquote(folder)
+    if not folder or folder.endswith(":"):
+        return "", title
+    prefix = folder + " - "
+    if title.lower().startswith(prefix.lower()) and len(title) > len(prefix):
+        title = title[len(prefix):]
+    return folder, title
+
+
+def display_path(path: str) -> str:
+    """
+    Return a whole folder or file path as text to show the person.
+
+    On a network or URL path (one that contains "://") the URL codes are
+    turned back into characters, so "smb://Server/TV/Cartoon%20College"
+    shows as "smb://Server/TV/Cartoon College".  A local path is returned
+    exactly as it is.  Display only: never use the result to open a file.
+    (3.1.170; display_name() is the same rule for the last part only.)
+    """
+    if not path:
+        return ""
+    return unquote(path) if "://" in path else path
 
 
 def normalize_share_path(raw: str) -> str:

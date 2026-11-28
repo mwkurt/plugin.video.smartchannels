@@ -41,6 +41,7 @@ import xbmcgui
 import xbmcvfs
 
 from resources.lib.utils.logger import log
+from resources.lib.utils.paths import display_name
 
 # ---------------------------------------------------------------------------
 # Kodi action IDs
@@ -87,6 +88,7 @@ _S_CTX_DELETE       = 32203
 _S_CTX_INTERLEAVE   = 32205
 _S_CTX_VIEW_EXCL    = 32609
 _S_CTX_ADD_SCHEDULE = 32730
+_S_CTX_TOGGLE_VIS   = 32204
 _S_CTX_MOVE_UP      = 32781
 _S_CTX_MOVE_DOWN    = 32782
 _S_RESET_CONFIRM    = 32354   # "Reset {0}?"
@@ -128,11 +130,22 @@ def _resolve_skin_xml(addon_path):
 
 
 def _queue_item_kind(item, ch_type):
-    """Return "movie", "folder" or "episode" for one queue item.
+    """Return "movie", "folder", "audio" or "episode" for one queue item.
 
     The one place that decides what kind of item a queue entry is, so the
     right pane and the line under each channel name agree.
+
+    A Folder item is recognised by its own flag, whatever channel it sits in:
+    a Folder item woven into a TV, Movie, Any or Combo channel is still a
+    file, not an "S0E0" episode or a movie with no title.  (3.1.181)
     """
+    if item.get("is_folder_item"):
+        return "folder"
+    # A song is recognised by its flag (Audio and Party channels) or by the
+    # channel type: it is not an "S0E0" episode.  Songs are never woven into
+    # other channel types.  (3.1.184)
+    if item.get("is_audio") or ch_type == "audio":
+        return "audio"
     is_movie = (item.get("is_movie") or (item.get("movieid") or -1) > 0
                 or ch_type == "movies")
     if is_movie:
@@ -312,6 +325,9 @@ class SmartChannelsSidePanel(xbmcgui.WindowXML):
             options.insert(reset_pos + 1,
                            (self._s(32976), "rebuild_keep_places"))
         if channel_type not in ("audio", "party", "combo"):
+            options.append((self._s(_S_CTX_TOGGLE_VIS),
+                            "toggle_channel_visibility"))
+        if channel_type not in ("audio", "party", "combo"):
             options.append((self._s(_S_CTX_ADD_SCHEDULE), "add_schedule"))
         if channel_type not in ("audio", "party", "serial", "combo"):
             options.append((self._s(_S_CTX_INTERLEAVE), "manage_interleave"))
@@ -390,6 +406,14 @@ class SmartChannelsSidePanel(xbmcgui.WindowXML):
                 self._manager.reload_channels()
                 self._channels = self._get_channels()
                 self._populate_channel_list()
+
+        elif action_name == "toggle_channel_visibility":
+            refusal = self._manager.visibility_change_refusal(channel_id)
+            if refusal:
+                xbmcgui.Dialog().ok(self._s(_S_ADDON_NAME), refusal)
+                return
+            self._manager.toggle_visibility(channel_id)
+            self._refresh_after_list_change(idx)
 
         elif action_name == "view_missing_durations":
             self._show_missing_durations_dialog(channel_id, ch)
@@ -590,7 +614,9 @@ class SmartChannelsSidePanel(xbmcgui.WindowXML):
 
     def _channel_row_line(self, channel, queue):
         """Text for the line under a channel name: what plays next and how many
-        items are queued, e.g. "Next: Bones · S3E4 · 42 in queue"."""
+        items are queued, e.g. "Next: Bones · S3E4 · 42 in queue".  The
+        settings "Show Next Episode in Channel View" and "Show Episode Count"
+        leave out the first or the second part (3.1.186)."""
         items = [i for i in (queue or []) if not i.get("_silent")]
         if not items:
             return self._s(_S_NO_ITEMS)
@@ -603,9 +629,8 @@ class SmartChannelsSidePanel(xbmcgui.WindowXML):
             what  = "{} ({})".format(title, year) if year else title
         elif kind == "folder":
             raw  = item.get("file", item.get("label", ""))
-            name = raw.rstrip("/").rstrip("\\").rsplit("/", 1)[-1]
-            what = os.path.splitext(name.rsplit("\\", 1)[-1])[0]
-        elif ch_type == "audio":
+            what = display_name(raw, strip_extension=True)
+        elif kind == "audio":
             artist = item.get("artist", "")
             what   = " - ".join(p for p in (artist, item.get("title", "")) if p)
         else:
@@ -616,9 +641,12 @@ class SmartChannelsSidePanel(xbmcgui.WindowXML):
                         or show.casefold() == channel.get("name", "").casefold())
             if show and not one_show:
                 what = "{} \u00b7 {}".format(show, what)
-        return "{} \u00b7 {}".format(
-            self._s(_S_ROW_NEXT).format(what),
-            self._s(_S_ROW_QUEUE).format(len(items)))
+        parts = []
+        if self._addon.getSetting("show_next_episode") != "false":
+            parts.append(self._s(_S_ROW_NEXT).format(what))
+        if self._addon.getSetting("show_episode_count") != "false":
+            parts.append(self._s(_S_ROW_QUEUE).format(len(items)))
+        return " \u00b7 ".join(parts)
 
     def _update_row_line(self, channel, queue):
         """Refresh the line under one channel after its queue has been read
@@ -712,7 +740,14 @@ class SmartChannelsSidePanel(xbmcgui.WindowXML):
         is_movie  = (kind == "movie")
         is_folder = (kind == "folder")
 
-        if is_movie:
+        if kind == "audio":
+            # Line 1: "Artist - Song name".  Line 2: "Album · length".  (3.1.184)
+            label  = " - ".join(p for p in (item.get("artist", ""),
+                                            item.get("title", "")) if p)
+            label2 = " \u00b7 ".join(p for p in (item.get("album", ""),
+                                                duration_str) if p)
+            thumb  = item.get("thumbnail") or item.get("thumb") or ""
+        elif is_movie:
             label  = item.get("title", "")
             year   = item.get("year", "")
             parts  = [str(year)] if year else []
@@ -723,9 +758,7 @@ class SmartChannelsSidePanel(xbmcgui.WindowXML):
                       or item.get("thumbnail") or item.get("thumb") or "")
         elif is_folder:
             raw   = item.get("file", item.get("label", ""))
-            fname = raw.rstrip("/").rstrip("\\").rsplit("/", 1)[-1]
-            fname = fname.rsplit("\\", 1)[-1]
-            label  = os.path.splitext(fname)[0]
+            label  = display_name(raw, strip_extension=True)
             label2 = duration_str
             thumb  = item.get("thumbnail") or item.get("thumb") or ""
         else:

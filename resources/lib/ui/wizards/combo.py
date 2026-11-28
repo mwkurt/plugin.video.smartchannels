@@ -17,6 +17,7 @@ from resources.lib.ui.dialogs import (
     ask_extra_shows, ask_keep_change_episodes, add_extra_movies,
     keep_existing_show_order)
 from resources.lib.channels.folder import _normalise_path
+from resources.lib.utils.paths import display_name, display_path
 from resources.lib.channels.interleave import (
     TV_MODE_TURNS, tv_slot_takes_turns, tv_turn_size)
 
@@ -51,8 +52,7 @@ def run(addon, manager, name: str, existing: dict | None) -> dict | None:
             else:
                 fp    = sl.get("file_path" if src == "file"
                                else "folder_path", "")
-                title = (fp.rsplit("\\", 1)[-1].rsplit("/", 1)[-1]
-                         if fp else "?")
+                title = display_name(fp) or "?"
             menu_items.append("[{}] {}".format(src.upper(), title))
 
         add_idx = len(slots)
@@ -670,7 +670,7 @@ def _run_slot_wizard(addon, manager, d, existing_slot) -> dict | None:
             return None
         if not xbmcvfs.exists(file_path):
             d.ok(addon.getLocalizedString(32000),
-                 addon.getLocalizedString(32955).format(file_path))
+                 addon.getLocalizedString(32955).format(display_path(file_path)))
             return None
         slot["file_path"] = file_path
 
