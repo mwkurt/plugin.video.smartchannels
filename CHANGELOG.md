@@ -1,3 +1,7 @@
+## 3.1.187
+Built on 3.1.186 (rollback target 3.1.186, confirmed by Mark on 11/28). Documentation only; no Python, XML setting, string or skin file changed.
+**Changed files:** `README.md` (rewritten for the GitHub page: status, requirements, install from zip, reporting problems), `USER_MANUAL.md` (from 3.1.165 to 3.1.186: the line under each channel name and its two switches; side-panel right-hand rows for episodes, movies, songs and folder files; Toggle Visibility in the side-panel menu; missing files and Next; Clear buttons for the three folder settings; Auto-Create preview (nothing ticked, below-minimum groups hidden, "already exists" message); Audio and Party wizards checked against the code; songs cache; Coming Up Next for folder files; Repair Queue Paths needs the library updated and cleaned; both the video and the music database when the library host changes; backup after watching video; new troubleshooting rows), `addon.xml` (version and news), `CHANGELOG.md`.
+**Checked:** every other file in the zip is byte-for-byte the 3.1.186 file.
 ## 3.1.186
 Built on 3.1.185 (rollback target 3.1.185, Auto-Create names, confirmed by Mark on 11/28). Q18, Mark's go 11/28 11:46: two Advanced settings did nothing.
 **Before:** "Show Next Episode in Channel View" (`show_next_episode`) and "Show Episode Count" (`show_episode_count`) were never read by any code. Turning them off changed nothing (Mark tried it). The side panel always showed `Next: ... - N in queue` under each channel name; the plain Kodi list always showed the next item and never a count.

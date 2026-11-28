@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.smartchannels" version="3.1.186" name="Smart TV Channels" provider-name="mwkurt">
+<addon id="plugin.video.smartchannels" version="3.1.187" name="Smart TV Channels" provider-name="mwkurt">
   <requires>
     <import addon="xbmc.python" version="3.0.1"/>
   </requires>
@@ -15,7 +15,8 @@
     <language>en</language>
     <source>https://github.com/mwkurt/plugin.video.smartchannels</source>
     <website>https://github.com/mwkurt/plugin.video.smartchannels</website>
-    <news>3.1.186: the switches "Show Next Episode in Channel View" and "Show Episode Count" now work: they leave the next item or the queue count out of the line under each channel name, in the side panel and in the plain channel list.
+    <news>3.1.187: documentation only (no code changed): the user manual and README are brought up to date with builds 3.1.169 to 3.1.186.
+3.1.186: the switches "Show Next Episode in Channel View" and "Show Episode Count" now work: they leave the next item or the queue count out of the line under each channel name, in the side panel and in the plain channel list.
 3.1.185: Auto-Create Channels now tells you when you tick a channel that already exists (it is not created), and when there is nothing left to create.
 3.1.184: songs in the side panel now show Artist - Song name on the first line and Album and length on the second, instead of S0E0.
 3.1.183: the songs cache no longer stops at the first short page, so a large music library is cached in full (26,625 songs reported, 21,984 were cached).

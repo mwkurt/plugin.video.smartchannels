@@ -1,6 +1,6 @@
 # Smart TV Channels – User Manual
 
-Version 3.1.165 · For Kodi 21 (Omega) and newer
+Version 3.1.186 · For Kodi 21 (Omega) and newer
 
 ---
 
@@ -45,7 +45,7 @@ To install, use Kodi's *Add-ons > Install from zip file*, choose the add-on zip 
 
 ## 5. The Channel List
 
-Choose **Open Smart Channels** (from the add-on or from Settings > Channels). Each channel shows its name, logo and, depending on settings, the next episode.
+Choose **Open Smart Channels** (from the add-on or from Settings > Channels). Each channel shows its name, logo and, depending on settings, the next episode and how many items are queued.
 
 Open the context menu on a channel for these actions:
 
@@ -58,7 +58,7 @@ Open the context menu on a channel for these actions:
 | Rebuild Queue, Keep Places | Only on a channel that has something woven into it (interleave). Rebuilds the queue so an edited Combo Block (or any other woven-in source) shows up at once. Every show keeps its place and resume points are kept. A Combo slot that takes turns or plays several shows together starts its rotation again from its first show. A Combo show that has just been added, or was random on the last build, starts at its first episode (or its starting point). Also in the side-panel channel menu |
 | Delete Channel | Removes the channel |
 | Set Channel Icon | Picks a logo image for the channel (and Clear Icon to remove it) |
-| Toggle Visibility | Hides or shows the channel |
+| Toggle Visibility | Hides or shows the channel. Also in the side-panel channel menu |
 | Add Schedule | Creates a scheduled block for this channel |
 | Manage Interleave | Adds or changes things woven into the channel |
 | View Exclusions | Lists excluded episodes or movies |
@@ -67,13 +67,19 @@ Open the context menu on a channel for these actions:
 
 Which actions you see depends on the channel type. For example, Audio and Party channels have no schedule or interleave actions, Serial channels have no interleave, and Combo Blocks can only be viewed, edited or deleted.
 
+**The line under each channel name.** In the plain list and in the side panel, each channel has a second line: what plays next and how many items are queued. Two switches in Settings > Advanced control it. *Show Next Episode in Channel View* shows or hides the next item, and *Show Episode Count* shows or hides the `N in queue` part. With both off the line is blank (a channel with nothing queued still says "No items in queue"). Both are on by default. Close the settings and open Smart Channels again to see a change.
+
 **Reset Show on one episode.** On an upcoming TV episode (in the plain list, or in the side panel's right-hand list), the context menu offers **Reset Show**. It puts that show back to S01E01 on this channel. You are asked to confirm first, and it is refused (with a message naming the other device) while another device is playing the channel. It works the same way in both views.
 
-**Side panel.** With **Settings > Advanced > Use Side Panel** switched on, Open Smart Channels shows a two-part panel instead of the plain list. The left part, headed **Channels:**, lists your channels; each channel has a second line showing what plays next, such as `Next: Bones · S3E4 · 42 in queue`. The right part, headed **Upcoming – <channel name>**, lists the items coming up for the highlighted channel. The highlighted channel has a blue bar. Press Enter on a channel to play it, Right to move to its items, Left to come back, **C** for the channel menu (or the episode menu when you are in the right-hand list), and Back to close. It also shows the carousel status and lets you play from any queued item.
+**Side panel.** With **Settings > Advanced > Use Side Panel** switched on, Open Smart Channels shows a two-part panel instead of the plain list. The left part, headed **Channels:**, lists your channels; each channel has the second line described above, such as `Next: Bones · S3E4 · 42 in queue`. The right part, headed **Upcoming – <channel name>**, lists the items coming up for the highlighted channel. The highlighted channel has a blue bar. Press Enter on a channel to play it (the highlighted channel plays on the first press, the moment the panel opens), Right to move to its items, Left to come back, **C** for the channel menu (or the episode menu when you are in the right-hand list), and Back to close. It also shows the carousel status and lets you play from any queued item.
 
-The second line under a channel reads: the next show name (left out when the channel has only one show or the show has the channel's name), then the season and episode, then how many items are in the queue. A movie reads `Next: Title (Year) · N in queue`, a folder file shows its file name without the extension, a song shows `Artist - Title`, and a channel that mixes movies and episodes shows each item its own way. A channel with nothing queued shows "No items in queue". The lines are read when the panel opens (they are given up to four seconds in all, so a slow network share cannot hold the panel up; a line that could not be read is left blank), and the highlighted channel's line is refreshed whenever its queue changes.
+The second line under a channel reads: the next show name (left out when the channel has only one show or the show has the channel's name), then the season and episode, then how many items are in the queue. A movie reads `Next: Title (Year) · N in queue`, a folder file shows its file name without the extension, a song shows `Artist - Song name`, and a channel that mixes movies and episodes shows each item its own way. A channel with nothing queued shows "No items in queue". The lines are read when the panel opens (they are given up to four seconds in all, so a slow network share cannot hold the panel up; a line that could not be read is left blank), and the highlighted channel's line is refreshed whenever its queue changes.
 
-**Which channel the panel opens on.** *Settings > Advanced > Channel list opens on* chooses the highlighted channel when the panel opens: **First channel** (the default), **Last channel played** (the last channel started on this device, including one started by a schedule), or **A specific channel** (press **Choose the channel to open on** to pick it; its name is shown below the button). The last channel is remembered separately by each device. If the remembered channel has since been deleted, or is hidden while *Show hidden channels* is off, the panel opens on the first channel. Playing from an item skips the items in front of it exactly like the Next button: each one is removed and replaced by the next episode of its show at the end of the queue, so nothing is moved or played out of order. If a queued file is missing (for example after an upgrade), it is skipped, noted in the log and replaced the same way, and the channel carries on; Settings > Cache > Repair Queue Paths can fix paths that changed. The side panel's channel menu also offers Rebuild Queue, Keep Places on channels that have something woven into them. The plain-list menu above is used when the side panel is off. The panel's colours and text sizes are fixed; they are not settings.
+**The right-hand list.** Each queued item has two lines. An episode shows the show name, then its season, episode and title with its length. A movie shows its title, then its year and length. A song shows `Artist - Song name`, then `Album · length`; a part that is missing is left out. A file from a Folder channel (or one woven into another channel) shows its file name, then its length.
+
+**Which channel the panel opens on.** *Settings > Advanced > Channel list opens on* chooses the highlighted channel when the panel opens: **First channel** (the default), **Last channel played** (the last channel started on this device, including one started by a schedule), or **A specific channel** (press **Choose the channel to open on** to pick it; its name is shown below the button). The last channel is remembered separately by each device. If the remembered channel has since been deleted, or is hidden while *Show hidden channels* is off, the panel opens on the first channel.
+
+**Playing from an item, and Next.** Playing from an item skips the items in front of it exactly like the Next button: each one is removed and replaced by the next episode of its show at the end of the queue, so nothing is moved or played out of order. If a queued file is missing (for example after an upgrade, or when a file was moved), it is skipped, noted in the log and replaced the same way, and the channel carries on; this includes pressing Next onto a missing file. Settings > Cache > Repair Queue Paths can fix paths that changed. If the file and the two after it are all missing (usually because a network share is offline), nothing is skipped and the channel stops so that your queue is not emptied; start it again once the files are back. If the files really were deleted, open Edit Channel and remove that show. After five unplayable items in a row the channel also stops. The plain-list menu above is used when the side panel is off. The panel's colours and text sizes are fixed; they are not settings.
 
 **Sorting.** *Settings > Channels > Sort Channels A-Z* puts the list in alphabetical order. Move Up / Move Down fine-tunes it.
 
@@ -104,17 +110,33 @@ Plays every video file in a folder you choose, in order or at random. A random F
 
 ### 6.5 Audio Channel
 
-A music channel. Choose the source (the whole library, selected artists, or a genre/year/rating filter), then the play order:
+A music channel. The wizard asks:
 
-- **Random (no repeats):** every song plays once before any repeats.
-- **Album order:** albums play in order, optionally with the albums shuffled so every album plays once before any repeats.
-- **Balance Artists:** gives every artist equal turns. When an artist runs out of songs, only that artist starts over.
+1. **Playback Order.** *Shuffle (no repeats - all songs play once)* or *Album Order*.
+   - With Shuffle you are asked **Balance Artists**: give every artist equal turns. When an artist runs out of songs, only that artist starts over.
+   - With Album Order you are asked **Shuffle Albums**: play albums in random order; every album plays once before any album repeats. Without it, albums play in order by album artist, album, disc and track.
+2. **Music Source.** *Filter by Artist* (tick the artists, then the albums of each; nothing is ticked to begin with, and the first entry selects every album), *Filter by Genre, Year, Rating or other* (the filter builder, section 8), or *No Filter (full library)*.
+   - With *Filter by Artist*, when you choose Balance Artists or Album Order and more than one artist, you also set the artist order; with Album Order you set the album order for each artist. You can then **exclude specific songs** from the albums you included.
+3. **Queue size.**
 
-You can exclude specific songs from the albums you include. A songs cache is built in the background the first time and can be rebuilt from Settings > Cache.
+**Recipes** (what to choose to get a result; these follow the wizard's code, and hand tests of each are still to be done):
+
+| To get | Choose |
+|---|---|
+| Every song in your library once, in random order, then again | Shuffle, Balance Artists *No*, Music Source *No Filter* |
+| The same, but each artist gets equal turns (small artists are not drowned out) | Shuffle, Balance Artists *Yes* |
+| Only some artists | Music Source *Filter by Artist*, tick the artists and their albums |
+| Only songs of a genre, a year range or a rating | Music Source *Filter by Genre, Year, Rating or other* |
+| Whole albums, in order, one after another | Album Order, Shuffle Albums *No* |
+| Whole albums, but the albums in random order | Album Order, Shuffle Albums *Yes* |
+| Leave out particular songs of the albums you chose | Music Source *Filter by Artist*, then answer *Yes* to excluding songs |
+| A longer or shorter line-up | The queue size at the end (10 to 200, at least this many songs are queued) |
+
+An Audio channel is always visible and always recycles. Songs are picked from a **songs cache** that is built in the background the first time a music channel is used; a large library takes a few minutes, and only one build runs at a time. A music library with no songs is recorded as empty instead of being read again and again. After you add music, rebuild the cache with **Settings > Cache > Rebuild Songs Cache**. In the side panel a song shows as `Artist - Song name` with `Album · length` under it (with a centre dot between album and length). Songs play only in Audio and Party channels; they cannot be woven into TV, Movie or Folder channels.
 
 ### 6.6 Party Mode Channel
 
-Plays a folder of music files in random order, with or without repeats.
+Plays the music files in a folder you choose, with no library needed. The wizard asks for the folder (it must be reachable, otherwise you are told "Folder not accessible" with the folder name), then **Playback Order**: *Random* (songs may repeat) or *Random (no repeats - all songs play once)*, then the queue size. A Party channel is always visible and always recycles. The files show by their file names, because they have no artist or album information of their own.
 
 ### 6.7 Combo Block
 
@@ -244,11 +266,12 @@ Settings > Channels > **Auto-Create Channels** builds many channels in one go.
 
 1. Choose what to create channels for: TV Shows only, Movies only, or both.
 2. Choose how to group: **Decade**, **Genre**, **Genre + Decade**, or **Studio / Network**.
-3. Set the minimum number of items a group needs before it is selected by default (0 shows every group).
+3. Set the minimum number of items a group needs to be listed (0 lists every group).
 4. Optionally create interleaved TV + Movie channels, with a movie woven in every N episodes (1 to 20).
-5. Review the preview list, untick anything you do not want, and choose **Create selected**.
+5. In the preview list, tick each channel you want and choose **OK**. Nothing is ticked to begin with.
+6. Confirm. If any TV channel is among those chosen, you are asked whether TV channels start at S01E01 or at random episodes (**Surprise Me!**).
 
-Groups that fall below the minimum appear in the list but are not ticked. Names that already exist are skipped. The global defaults (rotation and queue size) are applied to all new channels; change individual channels afterwards with Edit Channel. The library cache must exist first.
+Groups that fall below the minimum are not listed (set the minimum to 0 to see them). A name that already exists is listed as "already exists". If you tick one anyway, it is not created, and a message names it. If nothing is left to create after that, or you tick nothing, you are told there are no channels to create. The global defaults (rotation and queue size) are applied to all new channels; change individual channels afterwards with Edit Channel. The library cache must exist first.
 
 ## 14. Coming Up Next and the Channel Logo
 
@@ -270,7 +293,7 @@ Settings > **Coming Up Next**:
 | Minimum item duration to show overlay (seconds, 0 = always) | 120 |
 | Suppress during silent interleave items | On |
 
-Audio has its own set: Enable Audio Coming Up Next (On), seconds before end of song (20), overlay duration (15), minimum song duration (60).
+For a file from a Folder channel (or one woven into another channel) the overlay shows the folder's name on one line and the file's name below it, wrapped so long names stay inside the box. Audio has its own set: Enable Audio Coming Up Next (On), seconds before end of song (20), overlay duration (15), minimum song duration (60).
 
 **While an overlay is on screen** (Coming Up Next or the channel logo) **every button on the remote is inoperable** until it disappears; that is how Kodi treats these overlay windows. Keep the display durations short if this bothers you.
 
@@ -294,7 +317,7 @@ The logo is found in this order: the image you chose with **Set Channel Icon** (
 **Channels**
 
 - Create New Channel, Auto-Create Channels, Open Smart Channels, Manage Schedules, Sort Channels A-Z.
-- *Channel Icon Folder:* a folder of logo pictures named after your channels (for example `Comedy Channel.png`).
+- *Channel Icon Folder:* a folder of logo pictures named after your channels (for example `Comedy Channel.png`). Kodi's folder picker cannot choose "nothing", so the Channel Icon Folder, Shared path and Backup folder path each have a **Clear** button under them that empties the setting.
 - *Remove scheduled blocks when their time slot ends:* default Off. When on, block items that nobody watched are taken out of the channel when their time slot ends, so a missed block does not wait at the front. See section 12. Turn it on for every device that shares the folder.
 - *Default Folder Item Duration:* length used for folder files with no known duration (default 120 s).
 - *Default TV Episode Length* and *Default Movie Length:* minutes used when an episode or movie has no readable `.nfo` and Kodi holds no running time for it (defaults 30 and 100; 0 skips such items). An episode with no readable `.nfo` first uses the running time stored in Kodi.
@@ -313,11 +336,11 @@ The logo is found in this order: the image you chose with **Set Channel Icon** (
 - *Library cache age*, *Songs Cache Age:* read-only information.
 - *Refresh Library Cache, Rebuild Songs Cache.*
 - *Update the library automatically every day* (off by default) and *Daily library update time (HH:MM)* (04:00): once a day, at that time, one device rebuilds the shared library cache, then does what *Repair Queue Paths* does and puts back any show missing from a TV queue. Turn it on in each device's settings. If you switch it on after its set time has passed for today, it runs at once (within about a minute) rather than waiting for tomorrow. If the library list was already rebuilt within the last hour (for example by a Kodi scan), it is used as it is and not rebuilt again; the rest of the job still runs. A channel that is being played on any device is skipped and retried every hour (three tries); after that it is left as it was until the next day. Other devices reload their library lists on their own when the cache file changes. Nothing is deleted; queue order, carousel clocks and resume points are kept.
-- *Repair Queue Paths:* updates queued TV episodes from the Kodi library when files were renamed or moved. Queue order and resume points are kept. Update the Kodi library first, and restart any channel that is playing afterwards.
+- *Repair Queue Paths:* updates queued TV episodes from the Kodi library when files were renamed or moved. Queue order and resume points are kept. Update and clean the Kodi library first (the add-on can only find the new path once the library knows it), and restart any channel that is playing afterwards.
 
 **Network**
 
-- *Shared path:* leave blank to use Kodi's add-on data folder. See section 16.
+- *Shared path:* leave blank to use Kodi's add-on data folder. The **Clear Shared path** button empties it and offers to copy the data back to local storage. See section 16.
 - *This device is the timing master:* default Off, and most setups never need it. It is a back-up measure for people who share the folder between two or more devices and use carousel channels and still see an episode skipped twice or missing from a queue even with *Lock the shared folder while saving* on. In that case turn it on for ONE device that is left running Kodi all day, and restart Kodi. See "Timing master" in section 16.
 - *Lock the shared folder while saving:* default On. See section 16.
 
@@ -329,10 +352,11 @@ The logo is found in this order: the image you chose with **Set Channel Icon** (
 
 **Advanced**
 
-- *Show Next Episode in Channel View, Show Episode Count:* default On.
+- *Show Next Episode in Channel View:* default On. Shows what plays next in the line under each channel name (plain list and side panel). Off leaves it out.
+- *Show Episode Count:* default On. Shows `N in queue` in that line. Off leaves it out. See section 5.
 - *Show hidden channels:* default Off.
 - *Number of upcoming programs to show:* default 5.
-- *Use Side Panel:* default Off.
+- *Use Side Panel:* default Off. Turning it on or off takes effect the next time you open Smart Channels; Kodi does not need to be restarted.
 - *Channel list opens on:* First channel (default), Last channel played, or A specific channel, for the side panel (section 5). **Choose the channel to open on** picks the specific channel.
 - *Log level:* **Warning** writes only warnings and errors to the Kodi log; **Info** (the default) also writes the add-on's normal progress lines; **Debug** writes everything. Use Info for normal use and for any testing, because the progress lines are what show what the add-on did. The setting is re-read about every five seconds, so a change takes effect without restarting Kodi.
 - *Keep a draw journal:* default On. See section 18a.
@@ -340,7 +364,7 @@ The logo is found in this order: the image you chose with **Set Channel Icon** (
 
 **Backup & Restore**
 
-- *Backup folder path, Backup Addon Data, Restore Addon Data.* See section 18.
+- *Backup folder path* (with a Clear button), *Backup Addon Data, Restore Addon Data.* See section 18.
 
 **Tools**
 
@@ -355,7 +379,7 @@ Two or more Kodi devices can share the same channels and queues.
 3. The first time you change the path you are offered to **copy your existing data** to the new location. Accept this on the device that already has your channels. On a second device that has no channels yet, decline the copy so the shared data is not overwritten.
 4. If you later clear the path, you are offered to copy the files back to the local Kodi folder.
 
-The shared folder then holds channels, play state, queues, the library cache and the missing-durations log. Both devices should use the same Kodi library (for example a shared MySQL database). If two devices save a channel's positions at the same moment and one overwrites the other, the add-on notices a moment later and writes the lost positions again (the log says `was overwritten by another device`). Local working copies that deleted channels leave in a device's own add-on folder are removed when the add-on starts. The small `channel_lock_<id>.json` files that stop two devices playing one channel are removed when a device stops the channel; any that are left behind (Kodi was closed or crashed) are removed at start-up and every 6 hours once they are an hour old or their channel is gone. Carousel channels are safe on two devices; each device checks before it advances a queue so a pop is not applied twice.
+The shared folder then holds channels, play state, queues, the library cache and the missing-durations log. Both devices should use the same Kodi library (for example a shared MySQL database). If you move that library to another database host, move both the **video** and the **music** database; a music channel needs the music one. After the move, update and clean the library on one device, then run Settings > Cache > Repair Queue Paths, and restart Kodi on the other devices. If two devices save a channel's positions at the same moment and one overwrites the other, the add-on notices a moment later and writes the lost positions again (the log says `was overwritten by another device`). Local working copies that deleted channels leave in a device's own add-on folder are removed when the add-on starts. The small `channel_lock_<id>.json` files that stop two devices playing one channel are removed when a device stops the channel; any that are left behind (Kodi was closed or crashed) are removed at start-up and every 6 hours once they are an hour old or their channel is gone. Carousel channels are safe on two devices; each device checks before it advances a queue so a pop is not applied twice.
 
 **One device per channel.** Only one device can play a given channel at a time. The first device to start it owns it; a second device that tries to start the same channel sees a message naming the other device, and nothing plays. When the channel becomes free (the owner stops, switches channel, closes Kodi, or loses power for about 3 minutes) the second device gets a notification, even if it is playing another channel by then. Different channels can be played on different devices at the same time. A carousel channel that is playing on one device is not advanced by the other devices. A channel that another device is playing also cannot be edited, reset, deleted, have its interleave managed or have a show reset from the other devices; you get the same message and notification.
 
@@ -411,6 +435,8 @@ So an episode whose `.nfo` is missing or unreadable is still queued, with Kodi's
 - **Restore Addon Data** lists the backups it finds. Choose one, choose which files to restore, confirm the overwrite, and restart Kodi when asked.
 - The add-on also keeps rolling copies of your channel positions on the shared folder (`state.bak0.json` to `state.bak7.json`, one every 3 hours, about 24 hours in all), and one copy per day for the last 14 days (`state.day0.json` to `state.day13.json`). If a channel's positions are ever saved with far fewer shows or far lower positions than before, the log says so and the earlier positions of that channel are kept in `cursor_kept_<first 8 characters of the channel id>.json`. If positions are ever lost, close Kodi on every device and copy the newest good copy over `state.json`.
 
+**Backup after watching video.** On some devices (seen on an Android TV box with a network backup folder) the copy to the share is refused for a while after a video has played in that Kodi session, even though the share is reachable. If a backup fails after you have been watching in Smart Channels, close and restart Kodi and run the backup again before you play anything. Take backups from a session with no recent playback.
+
 Take a backup before you use Delete All Addon Data, Restore, or change the shared path.
 
 ## 18a. The draw journal (diagnostics)
@@ -432,13 +458,17 @@ The add-on keeps a journal of what it does to every channel's queue: each episod
 | Carousel channels lose an episode, or pop twice, when several devices share the folder | First check *Lock the shared folder while saving* is on (Settings > Network). If it still happens, set one always-on device as the timing master (section 16) |
 | A show disappears from the rotation or an episode never plays | Check Missing Durations (n) for that channel; fix the `.nfo` |
 | Files were renamed or moved and queued episodes will not play | Update the Kodi library, then Settings > Cache > Repair Queue Paths, and restart the channel. The daily library update (Settings > Cache) does this for you each night |
+| The side panel does not appear after you switch *Use Side Panel* on | Close Smart Channels and open it again from the add-on. No Kodi restart is needed |
+| A channel stops when it reaches a file that is not there | If a file and the two after it are all missing (a network share that is offline), the channel stops on purpose and removes nothing, and it will stop again each time you start it while those files stay missing. Reconnect the share and start it again; if the files really were deleted, open Edit Channel and remove that show. A single missing file is skipped by itself. Check the log for `unplayable item` lines |
+| A music channel is empty, or songs I added are missing | Settings > Cache > Rebuild Songs Cache, and wait for it to finish. After moving the music database, make sure the music library itself is on the new host |
+| Turning *Show Next Episode in Channel View* or *Show Episode Count* off changes nothing | Close the settings and open Smart Channels again; the line under each channel is built when the list opens |
 | Channel logo does not appear | Make sure the overlay is enabled, the channel has an icon, and the version is current. Logo shows when an item starts |
 | Coming Up Next does not appear for short items | Raise or lower *Minimum item duration*; items shorter than the limit are skipped |
 | "Combo Blocks cannot be played directly" | Use the block as an interleave or schedule source in another channel |
 | Cannot hide a channel | It is a carousel channel or a source in use. Disable the carousel or remove it as a source first |
 | Cannot delete a source | You are warned that deleting it breaks the link; choose Delete anyway only if intended |
 | Edit Channel says the queue could not be read, or that the positions could not be saved | The shared folder was busy for a moment. Nothing was changed and the old queue and positions were kept. Wait a few seconds and save again |
-| Backup does not finish | Check that this device's *Backup folder path* is set and reachable (smb://... rather than a drive letter), then look in the log for `backup:` lines. |
+| Backup does not finish | Check that this device's *Backup folder path* is set and reachable (smb://... rather than a drive letter), then look in the log for `backup:` lines. If it failed after you had been watching video, restart Kodi and run the backup again before playing anything (section 18) |
 | Two devices disagree about a queue | Make sure both use the same shared path and the same Kodi library, and restart both |
 | Anything else | Set Log level to Debug, reproduce, and read `kodi.log`. Lines from this add-on begin with `[plugin.video.smartchannels]`. Put it back to Info afterwards |
 
@@ -481,3 +511,5 @@ For the final published manual, capture these screens:
 16. Side panel with upcoming items.
 17. Missing Durations list.
 18. Settings > Network, Backup & Restore, Tools.
+19. Side panel with a music channel highlighted (Artist - Song name, Album · length).
+20. Auto-Create preview list, including an "already exists" row and the message that names it.
