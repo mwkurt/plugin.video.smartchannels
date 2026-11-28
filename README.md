@@ -60,3 +60,4 @@ Open an issue at <https://github.com/mwkurt/plugin.video.smartchannels/issues>. 
 ## License
 
 GPL-2.0-only. See [LICENSE.txt](LICENSE.txt). This is an independent project and is not affiliated with or endorsed by Team Kodi.
+
